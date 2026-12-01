@@ -3,10 +3,12 @@
 
 #include <string>
 #include <memory>
+#include <type_traits>
 
 #include <curl/curl.h>
 #include "curl_callback_class.h"
 #include "curl_utils_class.h"
+#include "ca_bundle.h"
 
 class CurlInvalidOptionException : public std::exception
 {
@@ -41,7 +43,9 @@ public:
 
     Curl(Curl&& other) :
         curl_(other.curl_),
-        curl_callback_(other.curl_callback_)
+        curl_callback_(other.curl_callback_),
+        caller_set_cainfo_(other.caller_set_cainfo_),
+        verify_peer_(other.verify_peer_)
     {
         other.curl_ = nullptr;
     }
@@ -63,7 +67,18 @@ public:
         if(CurlUtils::IsCallbackOption(option) && option != CURLOPT_OPENSOCKETFUNCTION && option != CURLOPT_CLOSESOCKETFUNCTION)
             throw CurlInvalidOptionException(option, "can't set callback option, use Curl::BindCallback to enable callbacks");
 
-        return curl_easy_setopt(curl_, option, data);
+        CURLcode code = curl_easy_setopt(curl_, option, data);
+        if (code == CURLE_OK)
+        {
+            if (option == CURLOPT_CAINFO)
+                caller_set_cainfo_ = true;
+            else if (option == CURLOPT_SSL_VERIFYPEER)
+            {
+                verify_peer_ = OptionAsLong(data, std::is_integral<T>{}) != 0;
+                ApplyDefaultCaBundle();
+            }
+        }
+        return code;
     }
 
     // По умолчанию колбэки переданные в объекте curl_callback через конструктор
@@ -101,6 +116,9 @@ public:
     void Reset() const noexcept
     {
         curl_easy_reset(curl_);
+        caller_set_cainfo_ = false;
+        verify_peer_ = true;
+        ApplyDefaultCaBundle();
     }
 
     void EscapeUrl(const char* url, std::string& out_escaped_url) const noexcept
@@ -136,10 +154,30 @@ private:
         // WRITEFUNCTION is set, because libcurl's default writer bypasses our
         // C++ WriteCallback entirely.
         BindCallback(CURLOPT_WRITEFUNCTION);
+
+        ApplyDefaultCaBundle();
     }
+
+    // A caller's own CAINFO always wins. With verification off the bundle is cleared:
+    // libcurl parses it on every new TLS connection anyway, on the game thread.
+    void ApplyDefaultCaBundle() const noexcept
+    {
+        const char* bundle = DefaultCaBundle();
+        if (caller_set_cainfo_ || bundle == nullptr)
+            return;
+        curl_easy_setopt(curl_, CURLOPT_CAINFO, verify_peer_ ? bundle : nullptr);
+    }
+
+    template<class U>
+    static long OptionAsLong(U value, std::true_type) noexcept { return static_cast<long>(value); }
+
+    template<class U>
+    static long OptionAsLong(U, std::false_type) noexcept { return 1; }
 
     CURL* curl_;
     std::shared_ptr<CurlCallback> curl_callback_;
+    mutable bool caller_set_cainfo_ = false;
+    mutable bool verify_peer_ = true;
 };
 
 #endif // _CURL_CLASS_H_

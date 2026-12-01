@@ -2,6 +2,33 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.3.18-ktp] - 2026-12-02
+
+Not yet shipped; the md5 is recorded here when the build is fielded.
+
+### Fixed
+- **Certificate verification could not pass on the fleet.** The vendored libcurl
+  7.63.0 was built with the Red Hat CA path `/etc/pki/tls/certs/ca-bundle.crt`,
+  which does not exist on Ubuntu, so any `CURLOPT_SSL_VERIFYPEER 1` request failed
+  with code 77 and every fleet plugin set `VERIFYPEER 0`. `Curl` now sets
+  `CURLOPT_CAINFO` on every new and reset handle to the first existing bundle of
+  `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`,
+  `/etc/ssl/ca-bundle.pem`, `/etc/ssl/cert.pem` (probed once per process). A
+  plugin's own `CURLOPT_CAINFO` always wins, including across later `VERIFYPEER`
+  changes. With `VERIFYPEER 0` the default is cleared instead: libcurl 7.63 parses
+  `CAINFO` on every new TLS connection even when verification is off (measured with
+  a FIFO as `CAINFO`), and parsing the Ubuntu bundle costs about 5–6 ms on the game
+  thread. So today's plugins see no change in behaviour or cost.
+- The chosen bundle, or a warning when none exists, is printed at module load.
+
+### Added
+- `tests/build_ca_test.sh` + `tests/test_default_ca_bundle.cc`: real HTTPS checks
+  through the `Curl` class (needs outbound network). A raw handle still fails with
+  77 (control); a module handle verifies OK, after `Reset()` too, and after a
+  `VERIFYPEER` 0→1 flip; a caller's bad `CAINFO` still fails with 77; an untrusted
+  certificate (`self-signed.badssl.com`) fails with 60. On the 1.3.17 `Curl` class
+  `default`, `reset`, `flip` and `badcert` fail.
+
 ## [1.3.17-ktp] - 2026-08-10
 
 Shipped binary `amxxcurl_ktp_i386.so` md5 **6de9919edc2aa3a0abf39e0868fe580c** — verified 24/24 on the live fleet 2026-08-25 (`md5sum .../dod/addons/ktpamx/modules/amxxcurl_ktp_i386.so` on every instance; matches root `CLAUDE.md`'s version table).

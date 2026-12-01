@@ -1,6 +1,6 @@
 # KTP CURL AMXX
 
-**Version 1.3.17-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
+**Version 1.3.18-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
 
 A fork of [AmxxCurl](https://github.com/Polarhigh/AmxxCurl) modified to work without Metamod by using KTPAMXX's module frame callback API. Provides full libcurl easy interface functionality with SSL support for making HTTP requests, FTP uploads, and other network operations from AMX plugins.
 
@@ -8,26 +8,21 @@ Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ---
 
-## What's New in v1.3.17-ktp
+## What's New in v1.3.18-ktp
 
-Transfers no longer stall to `CURLOPT_TIMEOUT` on a dropped readiness event.
-Internally the module tracked "which socket waits are pending" using the same
-field that recorded "what libcurl last asked for" — and those two diverge. When
-libcurl wanted both directions at once and then narrowed to one, a still-pending
-wait for the other direction fired against a mismatched state and was silently
-discarded: libcurl was never told the socket was readable, nothing re-armed, and
-the transfer hung until it timed out. Pending waits are now tracked per direction,
-each handler knows which direction it was armed for and reports only that one, and
-the discard path is gone. In practice this was reachable by any transfer large
-enough to want a read and a write in the same moment — Discord embeds, HLStatsX
-posts and the HLTV API all qualify — and it presents as a `CURLE_OPERATION_TIMEDOUT`
-with a partial body, not as an error the plugin can see.
+HTTPS certificate verification now works by default. The bundled libcurl was built
+to look for CA certificates at the Red Hat path `/etc/pki/tls/certs/ca-bundle.crt`,
+which Ubuntu and Debian do not have, so every `CURLOPT_SSL_VERIFYPEER 1` request
+failed with curl code 77 and plugins had to turn verification off. Every new or reset
+handle now gets `CURLOPT_CAINFO` set to the first system bundle that exists
+(Debian/Ubuntu, then RHEL/Fedora, openSUSE, Alpine). A plugin that sets its own
+`CURLOPT_CAINFO` keeps it. A handle with `CURLOPT_SSL_VERIFYPEER 0` gets no bundle,
+because libcurl would otherwise parse the whole file on every new TLS connection for
+nothing. The chosen path is printed at load (see [Diagnostics](#diagnostics)).
 
-This release also adds the module's first test. `tests/build_harness.sh` drives the
-real socket layer against a loopback HTTP server with no AMXX and no HLDS; it is
-RED on the previous build and GREEN on this one. It builds out-of-tree and stages
-nothing. Module-internal only — no plugin recompile (no `.inc` or
-native-signature change).
+Module-internal only: no `.inc` or native-signature change, and plugins that pass
+`CURLOPT_SSL_VERIFYPEER 0` behave exactly as before. They can drop that line once
+this build is live. `tests/build_ca_test.sh` proves it against real HTTPS hosts.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history. Behavior worth knowing
 about that arrived in earlier releases is documented as current behavior under
@@ -42,7 +37,7 @@ about that arrived in earlier releases is documented as current behavior under
 
 - **Full libcurl easy interface** - All curl_easy_* functions available as natives
 - **Non-blocking transfers** - Async HTTP/FTP operations using curl multi + ASIO
-- **SSL/TLS support** - HTTPS and FTPS with OpenSSL
+- **SSL/TLS support** - HTTPS and FTPS with OpenSSL, verifying certificates against the system CA bundle by default
 - **No Metamod dependency** - Runs as pure AMXX module via KTPAMXX
 
 ### For Plugin Developers
@@ -238,7 +233,6 @@ public test_http_get() {
     if (curl) {
         curl_easy_setopt(curl, CURLOPT_URL, "https://example.com/api/data")
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, "write_callback")
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0)
 
         curl_easy_perform(curl, "on_complete")
     }
@@ -278,7 +272,6 @@ public send_json_post() {
         curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/scores")
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers)
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json)
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0)
 
         curl_easy_perform(curl, "on_post_complete")
 
@@ -412,6 +405,8 @@ one is not.
 |------|---------|
 | `[CURL] Module loaded (extension mode, using frame callbacks)` | Expected on KTPAMXX. Async transfers will be processed. |
 | `[CURL] Module loaded` | `MF_RegModuleFrameFunc()` was not found. The module loaded, but **nothing drives transfers to completion** — async will not run. |
+| `[CURL] Default CA bundle: <path>` | The CA file every handle verifies against unless its plugin sets `CURLOPT_CAINFO`. |
+| `[CURL] WARNING: no system CA bundle found; ...` | None of the known bundle paths exists, so HTTPS with `CURLOPT_SSL_VERIFYPEER 1` fails with code 77. Install the distro's `ca-certificates` package. |
 
 ### Warnings
 
