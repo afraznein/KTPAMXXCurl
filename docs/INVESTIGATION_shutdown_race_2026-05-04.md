@@ -1,6 +1,7 @@
 # KTPAmxxCurl shutdown-race investigation
 
-**Status:** ACTIVE — root cause identified, fix scoped, **not yet shipped**.
+**Status:** RESOLVED — fixed in 1.3.9-ktp, with the flag store moved before `RemoveAllTasks()` in 1.3.10-ktp (see `CHANGELOG.md`). The rest of this document is the investigation record as written at the time; its severity, escalation and "fix will ship" lines describe the state before the fix.
+
 **First seen:** 2026-05-04 03:00:08 EDT, ATL1 (74.91.121.9) port 27015, PID 4074640.
 **Second occurrence:** 2026-05-05 03:00:13 EDT, DEN5 (66.163.114.109) port 27019, PID 1577072. Identical signature.
 **Severity (current):** **HIGH** — escalated from LOW after second-host hit on 2026-05-05. Still 3 AM ET window only (no players, restart script brings up a new process within ~10 seconds), but the failure mode is now confirmed reproducible across hosts and consecutive nights, not a one-off.
