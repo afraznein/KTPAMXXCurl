@@ -173,8 +173,8 @@ private:
         curl_easy_setopt(curl_, CURLOPT_TIMEOUT, kDefaultTimeoutSeconds);
     }
 
-    // A caller's own CAINFO always wins. With verification off the bundle is cleared:
-    // libcurl parses it on every new TLS connection anyway, on the game thread.
+    // A caller's own CAINFO always wins. With verification off the bundle is cleared, so
+    // nothing reads it for no purpose (libcurl before 7.87 parsed it on every connect).
     void ApplyDefaultCaBundle() const noexcept
     {
         const char* bundle = DefaultCaBundle();

@@ -1,12 +1,33 @@
 # KTP CURL AMXX
 
-**Version 1.3.19-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
+**Version 1.4.0-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
 
 A fork of [AmxxCurl](https://github.com/Polarhigh/AmxxCurl) modified to work without Metamod by using KTPAMXX's module frame callback API. Provides full libcurl easy interface functionality with SSL support for making HTTP requests, FTP uploads, and other network operations from AMX plugins.
 
 Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ---
+
+## What's New in v1.4.0-ktp
+
+The bundled libraries are current again: libcurl 8.23.0, OpenSSL 3.5.10 (LTS),
+c-ares 1.34.9 and zlib 1.3.2, replacing libcurl 7.63.0 and OpenSSL 1.1.1a from 2018.
+No native or `.inc` change. See [Bundled libraries](#bundled-libraries).
+
+What a plugin can notice: with `CURLOPT_SSL_VERIFYPEER 1`, libcurl now reads and
+parses the CA bundle once per process (its CA store cache, 24 h) instead of on every
+new connection. On the old stack each verified connect stalled the game thread for
+about 8–14 ms; now only the first one after a restart does, and the rest stay
+under about 2 ms. This is what makes turning verification back on in the plugins
+affordable.
+
+The module is now built one way only. `build_deps.sh` rebuilds `deps/` from pinned,
+checksummed upstream releases, reproducibly; the old `Dockerfile` /
+`docker-build.sh` (which built a different stack) and `premake5.lua` are gone, as
+are the Windows `.lib` files, so this repository builds the Linux module only.
+
+1.4.0-ktp includes everything below from 1.3.19-ktp and 1.3.18-ktp, which have not
+shipped on their own.
 
 ## What's New in v1.3.19-ktp
 
@@ -81,7 +102,7 @@ about that arrived in earlier releases is documented as current behavior under
 ### For Server Operators
 
 - **Simple deployment** - Single module, no Metamod setup required
-- **Cross-platform** - Windows and Linux support
+- **Linux i386** - one self-contained `.so`; libcurl, OpenSSL, c-ares and zlib are linked in statically
 - **Reliable networking** - Production-tested libcurl library
 
 ---
@@ -100,10 +121,6 @@ Download the latest release from [Releases](https://github.com/afraznein/KTPAmxx
 ### Step 2: Install Module
 
 ```bash
-# Windows
-copy amxxcurl_ktp_i386.dll "<game>/addons/ktpamx/modules/"
-
-# Linux
 cp amxxcurl_ktp_i386.so "<game>/addons/ktpamx/modules/"
 ```
 
@@ -366,8 +383,31 @@ mkdir -p build && cd build && cmake .. && make -j$(nproc)
 
 `build/amxxcurl_ktp_i386.so`
 
-> **Note:** the build migrated from Premake5 to CMake in 1.3.7. A vestigial
-> `premake5.lua` is still in the tree but is not used by any build path.
+### Bundled libraries
+
+The module links these statically from `deps/`. They are produced only by
+`build_deps.sh`, which downloads each release, checks its sha256 (each tarball's
+upstream signature was also verified when the pin was set), and builds i386 static
+libraries:
+
+| Library | Version |
+|---------|---------|
+| libcurl | 8.23.0 (with c-ares, OpenSSL, zlib; no compiled-in CA path) |
+| OpenSSL | 3.5.10 (LTS) |
+| c-ares  | 1.34.9 |
+| zlib    | 1.3.2 |
+
+```bash
+bash build_deps.sh           # rebuild deps/ (commit the result with the pin change)
+bash build_deps.sh --check   # rebuild in scratch and compare: DEPS-REPRODUCED / DEPS-DIFFER
+```
+
+Run it on a native Linux filesystem (in WSL, a clone under `$HOME`, not `/mnt/`).
+The output is byte-identical across runs and checkouts on the same toolchain
+(gcc 11.4, Ubuntu 22.04); a different compiler gives working but different bytes.
+To upgrade a library, change its version and sha256 at the top of the script, run
+it, run `tests/run_module_tests.sh` and `tests/build_harness.sh`, and update this
+table.
 
 ---
 

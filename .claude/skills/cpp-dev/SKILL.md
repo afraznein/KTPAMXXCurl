@@ -23,7 +23,9 @@ filter here.
   at the 03:00 ET nightly restart.
 - Vendored third-party dirs (`deps/asio`, `deps/cares`, `deps/curl`,
   `deps/openssl`, `deps/zlib`, `deps/halflife`, `deps/metamod`) are off-limits —
-  never edit vendored code to fix a KTP bug; wrap/guard at the call site.
+  never edit vendored code to fix a KTP bug; wrap/guard at the call site. The
+  curl/OpenSSL/c-ares/zlib libraries and curl headers are regenerated only by
+  `build_deps.sh`, never copied in by hand.
 - Commit source at or before ship. Version, CHANGELOG, and shipped binary must
   describe the same code.
 

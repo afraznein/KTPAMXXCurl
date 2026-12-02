@@ -33,7 +33,7 @@ Non-blocking HTTP module for AMXX plugins. Enables async HTTP requests (GET/POST
 
 ## Dependencies
 - CMake
-- libcurl (linked statically from deps/)
+- libcurl, OpenSSL, c-ares, zlib (linked statically from deps/, produced only by `build_deps.sh`; versions in README § Bundled libraries)
 - GCC with 32-bit support
 
 ## Server Deployment
