@@ -2,6 +2,58 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.3.19-ktp] - 2026-12-02
+
+Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the
+unshipped 1.3.18-ktp, so one module wave carries both.
+
+### Fixed
+- **A perform that never started looked like one that did.** `curl_easy_perform`
+  always returned 0, including when the handle was still in flight, the completion
+  public did not exist, or `curl_multi_add_handle` failed; in each case the
+  completion callback never fires, so a plugin waiting on it waited forever. It now
+  returns 0 only when the transfer started, -1 when the handle is still in flight,
+  or the `CURLMcode` from the add; an invalid handle or missing public stays a
+  native error, which aborts the calling public. Every current caller ignores the return, so nothing
+  fielded changes.
+- **`curl_easy_cleanup` on an in-flight handle did not stop the transfer.** It only
+  set a flag read inside data callbacks, so a transfer stuck in DNS, connect or the
+  TLS handshake ran on to its timeout, and the plugin then got a completion callback
+  for a handle it had already released. Cleanup now removes the handle from the
+  multi at once (the connection closes) and frees it, with no completion callback.
+  Called from inside a data callback, where libcurl forbids that, it still defers,
+  aborts the transfer at the next data callback, and suppresses the completion.
+- **The remaining libcurl callback trampolines had no exception boundary.** The timer,
+  open-socket and close-socket callbacks and every data trampoline (write, read,
+  header, progress and the rest) now catch any exception and return that callback's
+  abort value, like the socket callback has since 1.3.11. Before, a `bad_alloc` in
+  any of them unwound into libcurl's C frames: `std::terminate`.
+- **Most natives let an unexpected exception escape into KTPAMXX core.** Every native
+  that can throw now ends with `catch (const std::exception&)` and `catch (...)`,
+  as `curl_easy_setopt` has since 1.3.15. The perform buffer and the `curl_formadd`
+  buffers are owned, so a throw cannot leak them.
+- **`curl_easy_escape` / `curl_easy_unescape` passed a NULL result to `std::string`.**
+  On allocation failure libcurl returns NULL; the native now writes an empty string
+  and raises a native error instead.
+
+### Changed
+- The two module exception types derive from `std::exception` publicly, so a
+  `catch (const std::exception&)` catches them. Dead `CurlMapPair` alias removed.
+
+### Tests
+- `tests/test_callback_boundary.cc` (offline): every data trampoline returns its abort
+  value when its body throws, a non-`std` throw is caught, and the in-callback depth
+  is 1 inside and 0 after. Removing the guard's catches makes it die in
+  `std::terminate`.
+- `tests/test_cleanup_cancels.cc` (offline, ~10 s): the real manager, multi and poller
+  against a loopback listener that never answers. A control transfer completes once
+  with 28; perform returns 0, then -1 while busy; cleanup frees the handle, closes the
+  connection at once and fires no completion; an in-callback cleanup defers and is
+  swept with no completion. Mutation-checked: restoring the defer-only cleanup fails
+  `gone`/`closed`, dropping the completion suppression fails `swept`, returning 0 when
+  busy fails `busy`, ignoring the in-callback guard fails `deferred`.
+- Both run from `tests/run_module_tests.sh`.
+
 ## [1.3.18-ktp] - 2026-12-02
 
 Not yet shipped; the md5 is recorded here when the build is fielded.

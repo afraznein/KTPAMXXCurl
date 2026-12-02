@@ -2,10 +2,11 @@
 #define _AMX_CURL_CLASS_H_
 
 #include <functional>
+#include <memory>
 #include "curl_class.h"
 #include "amx_curl_callback_class.h"
 
-class CurlTaskCallbackNotFoundException : std::exception
+class CurlTaskCallbackNotFoundException : public std::exception
 { };
 
 class AmxCurl
@@ -56,7 +57,7 @@ public:
         delete[] amx_callback_data_;
     }
 
-    void Perform(const char* complete_callback, int task_handle, cell* data, int data_len)
+    CURLMcode Perform(const char* complete_callback, int task_handle, std::unique_ptr<cell[]> data, int data_len)
     {
         if (MF_AmxFindPublic(amx_, complete_callback, &amx_callback_fun_) != AMX_ERR_NONE)
         {
@@ -65,13 +66,22 @@ public:
 
         // A re-Perform before the previous completion would strand the old buffer.
         delete[] amx_callback_data_;
-        amx_callback_data_ = data;
+        amx_callback_data_ = data.release();
         amx_callback_data_len_ = data_len;
         task_handle_ = task_handle;
         is_transfer_in_progress_ = true;
 
         CurlMulti::CurlPerformComplete callback = std::bind(&AmxCurl::OnPerformComplete, this, std::placeholders::_1);
-        if (curl_multi_.AddCurl(curl_, std::move(callback)) != CURLM_OK)
+        CURLMcode code;
+        try
+        {
+            code = curl_multi_.AddCurl(curl_, std::move(callback));
+        }
+        catch (...)
+        {
+            code = CURLM_OUT_OF_MEMORY;
+        }
+        if (code != CURLM_OK)
         {
             // AddCurl (OOM-class curl_multi_add_handle failure) already erased the
             // completion callback, so OnPerformComplete can never fire to clear
@@ -82,7 +92,7 @@ public:
             delete[] amx_callback_data_;
             amx_callback_data_ = nullptr;
             amx_callback_data_len_ = 0;
-            return;
+            return code;
         }
 
         // Past every failure exit, so a perform that did not start preserves the
@@ -91,6 +101,17 @@ public:
         // writes to it between curl_multi_add_handle and the first socket action,
         // which the poller drives on a later frame.
         curl_callback_->ClearResponseBody();
+        return CURLM_OK;
+    }
+
+    // Detach an in-flight transfer without calling Pawn. Never from inside a libcurl callback.
+    void Cancel()
+    {
+        curl_multi_.RemoveCurl(curl_);
+        is_transfer_in_progress_ = false;
+        delete[] amx_callback_data_;
+        amx_callback_data_ = nullptr;
+        amx_callback_data_len_ = 0;
     }
 
     bool get_is_transfer_in_progress() { return is_transfer_in_progress_; }
@@ -116,6 +137,13 @@ private:
 
         int cb_id = amx_callback_fun_;
         int task_handle = task_handle_;
+
+        // The plugin already released this handle; it must not hear about it again.
+        if (cleanup_deferred_)
+        {
+            delete[] cb_data;
+            return;
+        }
 
         // Short-circuit if the module has detached — MF_FindScriptByAmx
         // itself is an indirect call through a function pointer that goes

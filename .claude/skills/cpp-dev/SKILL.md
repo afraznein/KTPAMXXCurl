@@ -35,9 +35,10 @@ that reaches one of these boundaries is `std::terminate()` — a mid-match
 SIGABRT, not a caught error:
 - **The four libcurl C-callback trampolines** (`CurlSocketCallbackStatic`,
   `CurlTimerCallbackStatic`, `CurlOpenSocketCallbackStatic`,
-  `CurlCloseSocketCallbackStatic`). Only the socket one has a try/catch today
-  (1.3.11). Treat that guard as the pattern, not a one-off: any new or edited
-  libcurl callback needs the same wrapper, because the callback bodies use
+  `CurlCloseSocketCallbackStatic`), plus the data trampolines in
+  `curl_callback_class.h`. All of them go through a guard since 1.3.19
+  (`GuardMultiCallback`, `CurlCallback::Guard`); any new libcurl callback must
+  too, returning its own abort value, because the callback bodies use
   throwing asio overloads (`timer.cancel()`, `expires_from_now()`,
   `release()`) and allocating calls (`async_wait`, `emplace`) that can throw
   under memory pressure.
@@ -48,12 +49,14 @@ SIGABRT, not a caught error:
   one rethrown out of a poorly-guarded C callback above) unwinds straight into
   ReHLDS. Any change here should move to the non-throwing overload or wrap the
   call.
-- **The Pawn-native boundary** (`curl_easy_setopt`, `curl_easy_getinfo`,
-  and anything else that calls into `SetupAmxCallback` or similar). These
-  natives catch only two named exception types — a `std::runtime_error` or
-  anything else escapes into `-fno-exceptions` KTPAMXX core. If you add a
-  `throw` anywhere reachable from a native, check that native's catch list;
-  don't assume the general C-boundary pattern covers it.
+- **The Pawn-native boundary.** Since 1.3.19 every native that can throw ends
+  in `catch (const std::exception&)` and `catch (...)` (`GuardNative` in
+  `curl_natives.cc`; `setopt` and `getinfo` spell it out). A new native gets
+  the same, or anything it throws escapes into `-fno-exceptions` KTPAMXX core.
+- **In-callback depth.** `CurlCallback::ActiveDepth()` is non-zero while libcurl
+  is inside a data callback, which may be running Pawn. Anything a native does
+  to the multi (remove, add, cleanup) is illegal then; check it first, as
+  `RemoveTask` does.
 
 ## Socket lifecycle: libcurl owns the fd, not `socket_map_`
 `CURL_POLL_REMOVE` means "stop polling this fd," not "the fd is dead." libcurl
@@ -83,7 +86,7 @@ libcurl's connection cache and, worse, can hand a recycled fd number to the
   `curl_manager_` in the controller — C++ destructs in reverse declaration
   order, and kept-open sockets need a live `io_context` to destruct against.
 
-## Handle-reuse and `AddCurl` failure are both open contract gaps
+## Handle-reuse and `AddCurl` failure
 - `curl.inc` documents that a handle may be reused across sequential
   `curl_easy_perform` calls. Nothing on the reperform path clears the
   auto-buffered `response_body_` — a second transfer's data appends onto the
@@ -91,12 +94,11 @@ libcurl's connection cache and, worse, can hand a recycled fd number to the
   is currently unused; if you touch `Perform` or the reuse path, wire it in
   (call it before arming the transfer, not in the completion callback — the
   body must survive into the callback).
-- `CurlMulti::AddCurl`'s `curl_multi_add_handle` failure path returns `void`,
-  logs only via `DEBUG_LOG` (compiled out in release), and never resets the
-  caller's `is_transfer_in_progress_` flag — a permanent zombie handle that
-  the shutdown drain loop burns its full timeout waiting on. If you touch
-  `AddCurl` or `Perform`, propagate the failure (return a `CURLMcode`/bool)
-  instead of adding a fourth silent-failure site next to the existing ones.
+- `CurlMulti::AddCurl` returns its `CURLMcode`, `AmxCurl::Perform` undoes the
+  in-progress state on failure, and since 1.3.19 `curl_easy_perform` hands the
+  plugin 0 / -1 / the `CURLMcode`. Keep any new failure exit on that path: a
+  perform that did not start must never return 0, because its completion
+  callback will not fire.
 
 ## Threading model
 Single-threaded on the game thread. There is no `std::thread`/`std::mutex`

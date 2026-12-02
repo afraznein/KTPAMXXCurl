@@ -1,6 +1,8 @@
 #include "sdk/amxxmodule.h"
 
 #include <cstdint>
+#include <memory>
+#include <new>
 
 #include "curl_class.h"
 #include "amx_curl_manager_class.h"
@@ -8,30 +10,48 @@
 
 int g_len;
 
+// No exception may cross a native into KTPAMXX core: it is built without exception
+// support, so anything that escapes is std::terminate.
+template<class F>
+static cell GuardNative(AMX* amx, cell on_error, F&& body)
+{
+    try
+    {
+        return body();
+    }
+    catch (const CurlAmxManagerInvalidHandleException&)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
+    }
+    catch (const std::exception& ex)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "%s", ex.what());
+    }
+    catch (...)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception");
+    }
+    return on_error;
+}
+
 // params[1]		CURL handle     cell
 // params[2]		char* url		str
 // params[3]						str ref | escaped url
 // params[4]		int len			cell | ������ ���������� �������
 static cell AMX_NATIVE_CALL amx_curl_easy_escape(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
+        AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
+
         std::string escaped_str;
         char* str_to_escape = MF_GetAmxString(amx, params[2], 0, &g_len);
-        manager.CurlEscapeUrl(curl_handle, str_to_escape, escaped_str);
+        if (!manager.CurlEscapeUrl(params[1], str_to_escape, escaped_str))
+            MF_LogError(amx, AMX_ERR_NATIVE, "curl_easy_escape failed");
 
         MF_SetAmxString(amx, params[3], escaped_str.c_str(), params[4]);
-    }
-    catch(const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-
-    return 0;
+        return 0;
+    });
 }
 
 // params[1]		CURL handle		    cell
@@ -41,39 +61,34 @@ static cell AMX_NATIVE_CALL amx_curl_easy_escape(AMX* amx, cell* params)
 // ret				int new_len			cell | �������� ������ ������ �������
 static cell AMX_NATIVE_CALL amx_curl_easy_unescape(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
+        AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
+
         std::string unescaped_str;
         char* str_to_unescape = MF_GetAmxString(amx, params[2], 0, &g_len);
-        manager.CurlUnescapeUrl(curl_handle, str_to_unescape, unescaped_str);
+        if (!manager.CurlUnescapeUrl(params[1], str_to_unescape, unescaped_str))
+            MF_LogError(amx, AMX_ERR_NATIVE, "curl_easy_unescape failed");
 
         MF_SetAmxString(amx, params[3], unescaped_str.c_str(), params[4]);
-
-        return unescaped_str.size();
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-
-    return 0;
+        return static_cast<cell>(unescaped_str.size());
+    });
 }
 
 // ret              CURL                cell
 static cell AMX_NATIVE_CALL amx_curl_easy_init(AMX* amx, cell* params)
 {
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
-        return static_cast<cell>(AmxCurlController::Instance().get_curl_manager().CreateCurl(amx));
-    }
-    catch(const CurlInitFailtureException&)
-    {
-        return 0;
-    }
+        try
+        {
+            return static_cast<cell>(AmxCurlController::Instance().get_curl_manager().CreateCurl(amx));
+        }
+        catch (const CurlInitFailtureException&)
+        {
+            return 0;
+        }
+    });
 }
 
 // params[1]		CURL  handle		cell
@@ -170,9 +185,8 @@ static cell AMX_NATIVE_CALL amx_curl_easy_setopt(AMX* amx, cell* params)
     }
     catch (...)
     {
-        // Final net, matching the C-callback boundary's catch(...): a
-        // privately-derived-from-std::exception type (this codebase has some) or
-        // a non-std::exception throw must not escape into -fno-exceptions core.
+        // Final net, matching the C-callback boundary: a throw that is not a
+        // std::exception must not escape into -fno-exceptions core either.
         MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception. Option: %d", params[2]);
     }
 
@@ -254,6 +268,14 @@ static cell AMX_NATIVE_CALL amx_curl_easy_getinfo(AMX* amx, cell* params)
     {
         MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
     }
+    catch (const std::exception& ex)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "%s", ex.what());
+    }
+    catch (...)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception");
+    }
 
     return 0;
 }
@@ -264,78 +286,49 @@ static cell AMX_NATIVE_CALL amx_curl_easy_getinfo(AMX* amx, cell* params)
 // params[3]              data len      cell
 static cell AMX_NATIVE_CALL amx_curl_easy_perform(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
+    return GuardNative(amx, -1, [&]() -> cell
+    {
+        AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
 
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-    cell* data = nullptr;
-    int data_len = static_cast<int>(params[4]);
+        std::unique_ptr<cell[]> data;
+        int data_len = static_cast<int>(params[4]);
 
-    if (data_len > 0)
-    {
-        data = new cell[data_len];
-        MF_CopyAmxMemory(data, MF_GetAmxAddr(amx, params[3]), data_len);
-    }
+        if (data_len > 0)
+        {
+            data.reset(new cell[data_len]);
+            MF_CopyAmxMemory(data.get(), MF_GetAmxAddr(amx, params[3]), data_len);
+        }
 
-    try
-    {
-        manager.CurlPerformTask(curl_handle, MF_GetAmxString(amx, params[2], 0, &g_len), data, data_len);
-    }
-    catch (const CurlTaskCallbackNotFoundException&)
-    {
-        delete[] data;
-        MF_LogError(amx, AMX_ERR_NATIVE, "Callback function not found in plugin");
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        delete[] data;
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-    catch (...)
-    {
-        // KTP: Catch-all to prevent data leak on unexpected exceptions
-        delete[] data;
-        MF_LogError(amx, AMX_ERR_NATIVE, "Unexpected error during curl perform");
-    }
-
-    return 0;
+        try
+        {
+            return manager.CurlPerformTask(params[1], MF_GetAmxString(amx, params[2], 0, &g_len), std::move(data), data_len);
+        }
+        catch (const CurlTaskCallbackNotFoundException&)
+        {
+            MF_LogError(amx, AMX_ERR_NATIVE, "Callback function not found in plugin");
+            return -1;
+        }
+    });
 }
 
 // params[1]		CURL  handle	   cell
 static cell AMX_NATIVE_CALL amx_curl_easy_cleanup(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
-        manager.RemoveTask(curl_handle);
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-
-    return 0;
+        AmxCurlController::Instance().get_curl_manager().RemoveTask(params[1]);
+        return 0;
+    });
 }
 
 // params[1]		CURL  handle	    cell
 static cell AMX_NATIVE_CALL amx_curl_easy_reset(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
-        manager.CurlReset(curl_handle);
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-
-    return 0;
+        AmxCurlController::Instance().get_curl_manager().CurlReset(params[1]);
+        return 0;
+    });
 }
 
 // params[1]		CURLcode err		cell
@@ -344,9 +337,11 @@ static cell AMX_NATIVE_CALL amx_curl_easy_reset(AMX* amx, cell* params)
 // ret
 static cell AMX_NATIVE_CALL amx_curl_easy_strerror(AMX* amx, cell* params)
 {
-    MF_SetAmxString(amx, params[2], curl_easy_strerror(static_cast<CURLcode>(params[1])), params[3]);
-
-    return 0;
+    return GuardNative(amx, 0, [&]() -> cell
+    {
+        MF_SetAmxString(amx, params[2], curl_easy_strerror(static_cast<CURLcode>(params[1])), params[3]);
+        return 0;
+    });
 }
 
 // params[1]		curl_httppost*first	cell
@@ -371,9 +366,19 @@ static cell AMX_NATIVE_CALL amx_curl_formadd(AMX* amx, cell* params)
 
     // MF_GetAmxString returns from a 16384-byte internal buffer (KTPAMXX MAX_BUFFER_LENGTH).
     // Heap-allocate to avoid 224KB stack usage and static aliasing risk with CURLFORM_PTRCONTENTS.
-    char (*strings)[16384] = new char[14][16384];
+    std::unique_ptr<char[][16384]> strings;
+    std::unique_ptr<curl_forms[]> forms;
+    try
+    {
+        strings.reset(new char[14][16384]);
+        forms.reset(new curl_forms[pairs + 1]);
+    }
+    catch (const std::bad_alloc&)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Out of memory");
+        return -1;
+    }
 
-    curl_forms* forms = new curl_forms[pairs + 1];
     for (i = 0; i < pairs; i++)
     {
         // KTP: strncpy instead of strcpy — prevent buffer overflow from oversized AMX strings
@@ -387,12 +392,7 @@ static cell AMX_NATIVE_CALL amx_curl_formadd(AMX* amx, cell* params)
 
     // KTP: curl_formadd with CURLFORM_ARRAY copies the forms struct but stores pointers
     // to the form values. The strings buffer must stay alive until this call completes.
-    CURLFORMcode code = curl_formadd(first, last, CURLFORM_ARRAY, forms, CURLFORM_END);
-
-    delete[] forms;
-    delete[] strings;
-
-    return code;
+    return curl_formadd(first, last, CURLFORM_ARRAY, forms.get(), CURLFORM_END);
 }
 
 // params[1]		curl_httppost*first	cell
@@ -435,43 +435,21 @@ static cell AMX_NATIVE_CALL amx_curl_version(AMX* amx, cell* params)
 // ret				bytes copied	cell
 static cell AMX_NATIVE_CALL amx_curl_get_response_body(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
-        const std::string& body = manager.CurlGetResponseBody(curl_handle);
+        const std::string& body = AmxCurlController::Instance().get_curl_manager().CurlGetResponseBody(params[1]);
         return MF_SetAmxString(amx, params[2], body.c_str(), params[3]);
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-
-    return 0;
+    });
 }
 
 // params[1]		CURL handle		cell
 // ret				1 if the captured body was cut at the cap, else 0
 static cell AMX_NATIVE_CALL amx_curl_get_response_truncated(AMX* amx, cell* params)
 {
-    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
-    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
-
-    try
+    return GuardNative(amx, 0, [&]() -> cell
     {
-        return manager.CurlIsResponseTruncated(curl_handle) ? 1 : 0;
-    }
-    catch (const CurlAmxManagerInvalidHandleException&)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
-    }
-    catch (...)
-    {
-        MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception");
-    }
-
-    return 0;
+        return AmxCurlController::Instance().get_curl_manager().CurlIsResponseTruncated(params[1]) ? 1 : 0;
+    });
 }
 
 AMX_NATIVE_INFO g_amx_curl_natives[] =

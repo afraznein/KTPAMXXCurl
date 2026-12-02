@@ -12,52 +12,46 @@
 
 const char* whatstr[] = { "none", "IN", "OUT", "INOUT", "REMOVE" };
 
-int CurlSocketCallbackStatic(CURL* easy, curl_socket_t s, int what, void* userp, void* socketp)
+namespace {
+
+// An exception unwinding into libcurl's C frames is std::terminate (the 1.3.11 CHI1
+// SIGABRT), so it becomes the callback's abort value. MF_PrintSrvConsole is safe only
+// because Poll() runs every callback on the game thread.
+template<class R, class F>
+R GuardMultiCallback(R abort_value, F&& body) noexcept
 {
-    // 1.3.11 belt-and-suspenders (2026-05-13): C-callback boundary. libcurl
-    // calls this from its C code; if any exception escapes back into libcurl
-    // the runtime hits the unwinder at a foreign-frame boundary, finds no
-    // handler, and calls std::terminate(). Even with WrapTcpSocket's
-    // throwing-assign closed (1.3.11 primary fix), any future change inside
-    // CurlSocketCallback that adds an exception-throwing path would
-    // re-introduce the same crash class. Catching here costs ~zero on the
-    // happy path (the try block's setup is cheap relative to the function's
-    // map/emplace work) and converts any escaping exception into a -1 return
-    // value, which libcurl interprets as transfer abort rather than process
-    // crash.
-    //
-    // Thread-safety note (ktp-code-review 2026-05-13): MF_PrintSrvConsole
-    // is the AMXX game-thread console function. It's safe in the current
-    // single-threaded Poll() model where io_context callbacks run on the
-    // main game thread. If we ever move to a worker-thread io_context,
-    // these log calls become a data race and need to bounce through a
-    // thread-safe log queue.
     try {
-        return static_cast<CurlMulti*>(userp)->CurlSocketCallback(easy, s, what, socketp);
+        return body();
     } catch (const std::exception& ex) {
         if (!g_amxxcurl_detached.load(std::memory_order_acquire))
             MF_PrintSrvConsole("[CURL] FATAL ERROR caught at C-callback boundary: %s\n", ex.what());
-        return -1;
     } catch (...) {
         if (!g_amxxcurl_detached.load(std::memory_order_acquire))
             MF_PrintSrvConsole("[CURL] FATAL ERROR caught at C-callback boundary: unknown exception\n");
-        return -1;
     }
+    return abort_value;
+}
+
+} // namespace
+
+int CurlSocketCallbackStatic(CURL* easy, curl_socket_t s, int what, void* userp, void* socketp)
+{
+    return GuardMultiCallback(-1, [&] { return static_cast<CurlMulti*>(userp)->CurlSocketCallback(easy, s, what, socketp); });
 }
 
 int CurlTimerCallbackStatic(CURLM* multi, long timeout_ms, void* userp)
 {
-    return static_cast<CurlMulti*>(userp)->CurlTimerCallback(multi, timeout_ms);
+    return GuardMultiCallback(-1, [&] { return static_cast<CurlMulti*>(userp)->CurlTimerCallback(multi, timeout_ms); });
 }
 
 curl_socket_t CurlOpenSocketCallbackStatic(void* clientp, curlsocktype purpose, curl_sockaddr* address)
 {
-    return static_cast<CurlMulti*>(clientp)->CurlOpenSocketCallback(purpose, address);
+    return GuardMultiCallback<curl_socket_t>(CURL_SOCKET_BAD, [&] { return static_cast<CurlMulti*>(clientp)->CurlOpenSocketCallback(purpose, address); });
 }
 
 int CurlCloseSocketCallbackStatic(void* clientp, curl_socket_t item)
 {
-    return static_cast<CurlMulti*>(clientp)->CurlCloseSocketCallback(item);
+    return GuardMultiCallback(1, [&] { return static_cast<CurlMulti*>(clientp)->CurlCloseSocketCallback(item); });
 }
 
 using namespace std::placeholders;

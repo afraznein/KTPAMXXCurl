@@ -2,6 +2,8 @@
 # Build + run the module-level tests against the vendored libcurl:
 #   test_response_truncated   offline, instant
 #   test_default_timeouts     offline, ~30 s (waits out the default total timeout)
+#   test_callback_boundary    offline, instant
+#   test_cleanup_cancels      offline, ~10 s (loopback listener that never answers)
 #   test_default_ca_bundle    needs outbound HTTPS; optional args are passed to it:
 #                             <trusted https url> <untrusted https url>
 # Builds into a verified scratch dir; never touches build/ or the staging tree.
@@ -37,10 +39,15 @@ failed=0
 build test_response_truncated src/amx_curl_callback_class.cc src/curl_utils_class.cc || failed=1
 build test_default_timeouts src/curl_utils_class.cc || failed=1
 build test_default_ca_bundle src/curl_utils_class.cc || failed=1
+build test_callback_boundary || failed=1
+build test_cleanup_cancels -Ideps/asio -DASIO_STANDALONE \
+    src/amx_curl_callback_class.cc src/curl_multi_class.cc src/asio_poller.cc src/curl_utils_class.cc || failed=1
 
 if [ $failed -eq 0 ]; then
     "$OUT/test_response_truncated" || failed=1
     "$OUT/test_default_timeouts" || failed=1
+    "$OUT/test_callback_boundary" || failed=1
+    "$OUT/test_cleanup_cancels" || failed=1
     "$OUT/test_default_ca_bundle" "$@" || failed=1
 fi
 

@@ -3,6 +3,7 @@
  * https://github.com/afraznein/KTPAmxxCurl
  *
  * Changelog:
+ *   1.3.19-ktp (2026-12-02) - curl_easy_perform returns whether it started; cleanup cancels an in-flight transfer
  *   1.3.18-ktp (2026-12-02) - curl_get_response_truncated native; default CA bundle and timeouts
  *   1.3.0-ktp (2026-02-23) - Built-in response body capture (curl_get_response_body native)
  *   1.2.1-ktp (2026-01-31) - Forward registration validation & diagnostics
@@ -93,7 +94,12 @@ native CURL: curl_easy_init();
  * @param data              Any data to pass to the callback forward
  * @param len               Maximum size of the data
  *
- * @noreturn
+ * @return                  0 when the transfer started and the callback will fire.
+ *                          Anything else means it did not start and the callback
+ *                          will NOT fire: -1 if the handle is still in flight,
+ *                          otherwise the CURLMcode from adding it (1.3.19-ktp+;
+ *                          always 0 before). An invalid handle or a missing
+ *                          callback is a native error, which aborts the caller.
  * @error                   If passed curl handle is not a valid or or undefined callback function
  */
 native curl_easy_perform(const CURL: handle, const callback[], const data[] = {}, const len = 0);
@@ -121,6 +127,9 @@ native CURLcode: curl_easy_setopt(const CURL: handle, const CURLoption: option, 
  * with the same handle as input that a curl_easy_init call returned.
  * This might close all connections this handle has used and possibly has kept open until now - unless it was attached to a multi handle while
  * doing the transfers. Don't call this function if you intend to transfer more files, re-using handles is a key to good performance with libcurl.
+ * On a handle still in flight this cancels the transfer, and its completion callback
+ * never fires (1.3.19-ktp+). Called from inside a data callback (WRITEFUNCTION and the
+ * like), the transfer is aborted at its next data callback instead, again without a completion.
  * see also https://curl.haxx.se/libcurl/c/curl_easy_cleanup.html
  *
  * @param handle            Curl handle
