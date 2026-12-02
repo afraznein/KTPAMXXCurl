@@ -5,8 +5,8 @@
 #include <unistd.h>
 #endif
 
-// The vendored libcurl was built with a Red Hat CA path, which Ubuntu does not have,
-// so without this every certificate check fails. Debian/Ubuntu first: that is the fleet.
+// The vendored libcurl is built with no CA path of its own (build_deps.sh), so without
+// this every certificate check fails. Debian/Ubuntu first: that is the fleet.
 inline const char* DefaultCaBundle() noexcept
 {
 #ifdef _WIN32
