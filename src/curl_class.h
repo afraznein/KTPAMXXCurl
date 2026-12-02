@@ -119,6 +119,7 @@ public:
         caller_set_cainfo_ = false;
         verify_peer_ = true;
         ApplyDefaultCaBundle();
+        ApplyDefaultTimeouts();
     }
 
     void EscapeUrl(const char* url, std::string& out_escaped_url) const noexcept
@@ -156,6 +157,15 @@ private:
         BindCallback(CURLOPT_WRITEFUNCTION);
 
         ApplyDefaultCaBundle();
+        ApplyDefaultTimeouts();
+    }
+
+    // libcurl has no total timeout by default, so a call site that forgets one can hold a
+    // handle and socket until the nightly restart. A plugin's own setopt replaces these.
+    void ApplyDefaultTimeouts() const noexcept
+    {
+        curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, kDefaultConnectTimeoutSeconds);
+        curl_easy_setopt(curl_, CURLOPT_TIMEOUT, kDefaultTimeoutSeconds);
     }
 
     // A caller's own CAINFO always wins. With verification off the bundle is cleared:
@@ -174,6 +184,11 @@ private:
     template<class U>
     static long OptionAsLong(U, std::false_type) noexcept { return 1; }
 
+public:
+    static constexpr long kDefaultConnectTimeoutSeconds = 10;
+    static constexpr long kDefaultTimeoutSeconds = 30;
+
+private:
     CURL* curl_;
     std::shared_ptr<CurlCallback> curl_callback_;
     mutable bool caller_set_cainfo_ = false;
