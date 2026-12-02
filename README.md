@@ -114,9 +114,9 @@ about that arrived in earlier releases is documented as current behavior under
 - **KTPAMXX** - Modified AMX Mod X with module frame callback API
 - **NOT compatible** with standard AMX Mod X (module will load but async won't work)
 
-### Step 1: Download Module
+### Step 1: Build Module
 
-Download the latest release from [Releases](https://github.com/afraznein/KTPAmxxCurl/releases).
+There are no published release binaries; build `amxxcurl_ktp_i386.so` as described in [Building from Source](#building-from-source).
 
 ### Step 2: Install Module
 
@@ -317,22 +317,25 @@ public on_complete(CURL:curl, CURLcode:code) {
 ### HTTP POST with JSON
 
 ```pawn
+// Built once and never freed: an in-flight transfer may still point at it.
+new curl_slist:g_jsonHeaders = SList_Empty
+
+public plugin_init() {
+    g_jsonHeaders = curl_slist_append(SList_Empty, "Content-Type: application/json")
+}
+
 public send_json_post() {
     new CURL:curl = curl_easy_init()
 
     if (curl) {
-        new curl_slist:headers = curl_slist_append(SList_Empty, "Content-Type: application/json")
-
         new json[256]
         formatex(json, charsmax(json), "{\"player\": \"TestPlayer\", \"score\": 100}")
 
         curl_easy_setopt(curl, CURLOPT_URL, "https://api.example.com/scores")
-        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers)
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, g_jsonHeaders)
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json)
 
         curl_easy_perform(curl, "on_post_complete")
-
-        curl_slist_free_all(headers)
     }
 }
 ```
@@ -360,7 +363,7 @@ public upload_file_ftp() {
 
 ### Prerequisites
 
-- **CMake** >= 3.1
+- **CMake** >= 3.10
 - **GCC** with 32-bit multilib (`sudo apt-get install gcc-multilib g++-multilib`)
 
 ### Build
@@ -533,8 +536,8 @@ See [CHANGELOG.md](CHANGELOG.md) for full version history.
 ### KTP Competitive Infrastructure
 
 **Engine Layer:**
-- **[KTP-ReHLDS](https://github.com/afraznein/KTPReHLDS)** - Modified ReHLDS engine
-- **[KTP-ReAPI](https://github.com/afraznein/KTPReAPI)** - ReAPI without Metamod
+- **[KTP-ReHLDS](https://github.com/afraznein/KTP-ReHLDS)** - Modified ReHLDS engine
+- **[KTP-ReAPI](https://github.com/afraznein/KTP-ReAPI)** - ReAPI without Metamod
 
 **Module Layer:**
 - **[KTPAMXX](https://github.com/afraznein/KTPAMXX)** - AMX Mod X with frame callbacks
