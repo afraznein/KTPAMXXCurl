@@ -12,8 +12,9 @@ unshipped 1.3.18-ktp, so one module wave carries both.
   always returned 0, including when the handle was still in flight, the completion
   public did not exist, or `curl_multi_add_handle` failed; in each case the
   completion callback never fires, so a plugin waiting on it waited forever. It now
-  returns 0 only when the transfer started, -1 when it was refused, or the
-  `CURLMcode` from the add. Every current caller ignores the return, so nothing
+  returns 0 only when the transfer started, -1 when the handle is still in flight,
+  or the `CURLMcode` from the add; an invalid handle or missing public stays a
+  native error, which aborts the calling public. Every current caller ignores the return, so nothing
   fielded changes.
 - **`curl_easy_cleanup` on an in-flight handle did not stop the transfer.** It only
   set a flag read inside data callbacks, so a transfer stuck in DNS, connect or the

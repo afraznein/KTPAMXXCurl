@@ -10,9 +10,10 @@ Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ## What's New in v1.3.19-ktp
 
-`curl_easy_perform` now says whether the transfer started: 0 if it did, -1 if it was
-refused (bad handle, handle still in flight, missing completion public), or the
-`CURLMcode` from adding it. When it is not 0 the completion callback will not fire.
+`curl_easy_perform` now says whether the transfer started: 0 if it did, -1 if the
+handle is still in flight, or the `CURLMcode` from adding it. When it is not 0 the
+completion callback will not fire. An invalid handle or a missing completion public
+stays a native error, as before.
 Plugins that ignore the return behave exactly as before.
 
 `curl_easy_cleanup` on a handle still in flight now cancels the transfer: the

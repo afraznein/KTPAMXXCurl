@@ -96,9 +96,10 @@ native CURL: curl_easy_init();
  *
  * @return                  0 when the transfer started and the callback will fire.
  *                          Anything else means it did not start and the callback
- *                          will NOT fire: -1 if the handle is invalid, still in
- *                          flight, or the callback is missing; otherwise the
- *                          CURLMcode from adding it (1.3.19-ktp+; always 0 before).
+ *                          will NOT fire: -1 if the handle is still in flight,
+ *                          otherwise the CURLMcode from adding it (1.3.19-ktp+;
+ *                          always 0 before). An invalid handle or a missing
+ *                          callback is a native error, which aborts the caller.
  * @error                   If passed curl handle is not a valid or or undefined callback function
  */
 native curl_easy_perform(const CURL: handle, const callback[], const data[] = {}, const len = 0);
