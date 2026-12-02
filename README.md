@@ -1,12 +1,30 @@
 # KTP CURL AMXX
 
-**Version 1.3.18-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
+**Version 1.3.19-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
 
 A fork of [AmxxCurl](https://github.com/Polarhigh/AmxxCurl) modified to work without Metamod by using KTPAMXX's module frame callback API. Provides full libcurl easy interface functionality with SSL support for making HTTP requests, FTP uploads, and other network operations from AMX plugins.
 
 Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ---
+
+## What's New in v1.3.19-ktp
+
+`curl_easy_perform` now says whether the transfer started: 0 if it did, -1 if it was
+refused (bad handle, handle still in flight, missing completion public), or the
+`CURLMcode` from adding it. When it is not 0 the completion callback will not fire.
+Plugins that ignore the return behave exactly as before.
+
+`curl_easy_cleanup` on a handle still in flight now cancels the transfer: the
+connection closes at once and the completion callback never fires. Before, the
+transfer ran on to its timeout and then called back for a handle the plugin had
+already released.
+
+Every libcurl callback and every native now has an exception boundary, so an
+allocation failure inside the module is an aborted transfer or a native error, never
+a server crash.
+
+1.3.19-ktp includes everything below from 1.3.18-ktp, which has not shipped on its own.
 
 ## What's New in v1.3.18-ktp
 
@@ -127,7 +145,8 @@ All natives mirror the [libcurl C API](https://curl.haxx.se/libcurl/c/) with AMX
 // Initialize a curl handle
 native CURL:curl_easy_init();
 
-// Perform the transfer (async, calls callback on completion)
+// Perform the transfer (async, calls callback on completion).
+// Returns 0 if it started; anything else means the callback will not fire.
 native curl_easy_perform(const CURL:handle, const callback[], const data[] = {}, const len = 0);
 
 // Set options
@@ -136,7 +155,7 @@ native CURLcode:curl_easy_setopt(const CURL:handle, const CURLoption:option, any
 // Get info after transfer
 native CURLcode:curl_easy_getinfo(const CURL:handle, const CURLINFO:info, any:...);
 
-// Cleanup handle
+// Cleanup handle. On a handle in flight this cancels the transfer, with no callback.
 native curl_easy_cleanup(const CURL:handle);
 
 // Reset handle to defaults
