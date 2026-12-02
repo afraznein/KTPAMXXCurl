@@ -66,6 +66,7 @@ protected:
     int DebugCallback(CURL* handle, curl_infotype type, char* data, size_t size) override;
     CURLcode SslCtxCallback(CURL* curl, void* ssl_ctx) override;
     size_t InterleaveCallback(void* ptr, size_t size, size_t nmemb) override;
+    void OnBoundaryException(const char* what) noexcept override;
 
 private:
     AMX* amx_;

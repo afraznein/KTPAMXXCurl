@@ -19,6 +19,12 @@ CurlCallbackAmx::~CurlCallbackAmx()
     response_body_.clear();
 }
 
+void CurlCallbackAmx::OnBoundaryException(const char* what) noexcept
+{
+    if (!g_amxxcurl_detached.load(std::memory_order_acquire))
+        MF_PrintSrvConsole("[CURL] FATAL ERROR caught at C-callback boundary: %s\n", what);
+}
+
 void CurlCallbackAmx::SetData(CURLoption data_option, void* data)
 {
     data_[data_option] = data;

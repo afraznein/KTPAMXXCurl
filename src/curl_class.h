@@ -122,21 +122,26 @@ public:
         ApplyDefaultTimeouts();
     }
 
-    void EscapeUrl(const char* url, std::string& out_escaped_url) const noexcept
+    // False when libcurl returns NULL (allocation failure); the output is then empty.
+    bool EscapeUrl(const char* url, std::string& out_escaped_url) const
     {
-        char* escaped_url = curl_easy_escape(curl_, url, 0);
-        out_escaped_url.assign(escaped_url);
-        
-        curl_free(escaped_url);
+        out_escaped_url.clear();
+        std::unique_ptr<char, decltype(&curl_free)> escaped_url(curl_easy_escape(curl_, url, 0), &curl_free);
+        if (!escaped_url)
+            return false;
+        out_escaped_url.assign(escaped_url.get());
+        return true;
     }
 
-    void UnescapeUrl(const char* url, std::string& out_unescaped_url) const noexcept
+    bool UnescapeUrl(const char* url, std::string& out_unescaped_url) const
     {
-        int outlen;
-        char* unescaped_url = curl_easy_unescape(curl_, url, 0, &outlen);
-        out_unescaped_url.assign(unescaped_url, outlen);
-
-        curl_free(unescaped_url);
+        out_unescaped_url.clear();
+        int outlen = 0;
+        std::unique_ptr<char, decltype(&curl_free)> unescaped_url(curl_easy_unescape(curl_, url, 0, &outlen), &curl_free);
+        if (!unescaped_url)
+            return false;
+        out_unescaped_url.assign(unescaped_url.get(), outlen);
+        return true;
     }
 
     CURL* get_handle() const noexcept { return curl_; }

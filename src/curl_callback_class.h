@@ -104,76 +104,86 @@ protected:
     }
 
 public:
-    // Static callbacks
+    // Static callbacks. Each one is a C boundary: an exception that unwinds into
+    // libcurl's frames is std::terminate, so it becomes that callback's abort value.
+
+    // Non-zero while libcurl is inside one of these. libcurl API calls on the multi
+    // are illegal then, and a Pawn data callback can call a native that makes one.
+    static int& ActiveDepth() noexcept
+    {
+        static int depth = 0;
+        return depth;
+    }
 
     static size_t WriteCallbackStatic(char *ptr, size_t size, size_t nmemb, void *userdata)
     {
-        return static_cast<CurlCallback*>(userdata)->WriteCallback(ptr, size, nmemb);
+        return Guard<size_t>(userdata, 0, [&](CurlCallback* cb) { return cb->WriteCallback(ptr, size, nmemb); });
     }
 
     static size_t ReadCallbackStatic(char *buffer, size_t size, size_t nitems, void *instream)
     {
-        return static_cast<CurlCallback*>(instream)->ReadCallback(buffer, size, nitems);
+        return Guard<size_t>(instream, CURL_READFUNC_ABORT, [&](CurlCallback* cb) { return cb->ReadCallback(buffer, size, nitems); });
     }
 
     static curlioerr IoctlCallbackStatic(CURL *handle, int cmd, void *clientp)
     {
-        return static_cast<CurlCallback*>(clientp)->IoctlCallback(handle, cmd);
+        return Guard<curlioerr>(clientp, CURLIOE_FAILRESTART, [&](CurlCallback* cb) { return cb->IoctlCallback(handle, cmd); });
     }
 
     static int SeekCallbackStatic(void *userp, curl_off_t offset, int origin)
     {
-        return static_cast<CurlCallback*>(userp)->SeekCallback(offset, origin);
+        return Guard<int>(userp, CURL_SEEKFUNC_FAIL, [&](CurlCallback* cb) { return cb->SeekCallback(offset, origin); });
     }
 
     static int SockoptCallbackStatic(void *clientp, curl_socket_t curlfd, curlsocktype purpose)
     {
-        return static_cast<CurlCallback*>(clientp)->SockoptCallback(curlfd, purpose);
+        return Guard<int>(clientp, CURL_SOCKOPT_ERROR, [&](CurlCallback* cb) { return cb->SockoptCallback(curlfd, purpose); });
     }
 
     static int ProgressCallbackStatic(void *clientp, double dltotal, double dlnow, double ultotal, double ulnow)
     {
-        return static_cast<CurlCallback*>(clientp)->ProgressCallback(dltotal, dlnow, ultotal, ulnow);
+        return Guard<int>(clientp, 1, [&](CurlCallback* cb) { return cb->ProgressCallback(dltotal, dlnow, ultotal, ulnow); });
     }
 
     static int ProgressCallbackxStatic(void *clientp, curl_off_t dltotal, curl_off_t dlnow, curl_off_t ultotal, curl_off_t ulnow)
     {
-        return static_cast<CurlCallback*>(clientp)->ProgressCallbackx(dltotal, dlnow, ultotal, ulnow);
+        return Guard<int>(clientp, 1, [&](CurlCallback* cb) { return cb->ProgressCallbackx(dltotal, dlnow, ultotal, ulnow); });
     }
 
     static size_t HeaderCallbackStatic(char *buffer, size_t size, size_t nitems, void *userdata)
     {
-        return static_cast<CurlCallback*>(userdata)->HeaderCallback(buffer, size, nitems);
+        return Guard<size_t>(userdata, 0, [&](CurlCallback* cb) { return cb->HeaderCallback(buffer, size, nitems); });
     }
 
+    // libcurl ignores this one's return, so a failure can only be swallowed.
     static int DebugCallbackStatic(CURL *handle, curl_infotype type, char *data, size_t size, void *userptr)
     {
-        return static_cast<CurlCallback*>(userptr)->DebugCallback(handle, type, data, size);
+        return Guard<int>(userptr, 0, [&](CurlCallback* cb) { return cb->DebugCallback(handle, type, data, size); });
     }
 
     static CURLcode SslCtxCallbackStatic(CURL *curl, void *ssl_ctx, void *userptr)
     {
-        return static_cast<CurlCallback*>(userptr)->SslCtxCallback(curl, ssl_ctx);
+        return Guard<CURLcode>(userptr, CURLE_ABORTED_BY_CALLBACK, [&](CurlCallback* cb) { return cb->SslCtxCallback(curl, ssl_ctx); });
     }
 
     static size_t InterleaveCallbackStatic(void *ptr, size_t size, size_t nmemb, void *userdata)
     {
-        return static_cast<CurlCallback*>(userdata)->InterleaveCallback(ptr, size, nmemb);
+        return Guard<size_t>(userdata, 0, [&](CurlCallback* cb) { return cb->InterleaveCallback(ptr, size, nmemb); });
     }
 
     static long ChunkBgnCallbackStatic(const void *transfer_info, void *ptr, int remains)
     {
-        return static_cast<CurlCallback*>(ptr)->ChunkBgnCallback(transfer_info, remains);
+        return Guard<long>(ptr, CURL_CHUNK_BGN_FUNC_FAIL, [&](CurlCallback* cb) { return cb->ChunkBgnCallback(transfer_info, remains); });
     }
 
     static long ChunkEndCallbackStatic(void *ptr)
     {
-        return static_cast<CurlCallback*>(ptr)->ChunkEndCallback();
+        return Guard<long>(ptr, CURL_CHUNK_END_FUNC_FAIL, [&](CurlCallback* cb) { return cb->ChunkEndCallback(); });
     }
 
     static int FnmatchCallbackStatic(void *ptr, const char *pattern, const char *string)
     {
-        return static_cast<CurlCallback*>(ptr)->FnmatchCallback(pattern, string);
+        return Guard<int>(ptr, CURL_FNMATCHFUNC_FAIL, [&](CurlCallback* cb) { return cb->FnmatchCallback(pattern, string); });
     }
 
     static void* GetMethodPointerForCallbackOption(CURLoption callback_option)
@@ -196,6 +206,36 @@ public:
         default:
             throw std::runtime_error("Unsupported callback option");
         }
+    }
+
+protected:
+    // Called with the exception text when a callback body throws. Must not throw.
+    virtual void OnBoundaryException(const char* what) noexcept { (void)what; }
+
+private:
+    template<class R, class F>
+    static R Guard(void* self, R abort_value, F&& body) noexcept
+    {
+        struct DepthScope
+        {
+            DepthScope() noexcept { ++ActiveDepth(); }
+            ~DepthScope() { --ActiveDepth(); }
+        } scope;
+
+        CurlCallback* cb = static_cast<CurlCallback*>(self);
+        try
+        {
+            return body(cb);
+        }
+        catch (const std::exception& ex)
+        {
+            cb->OnBoundaryException(ex.what());
+        }
+        catch (...)
+        {
+            cb->OnBoundaryException("unknown exception");
+        }
+        return abort_value;
     }
 };
 

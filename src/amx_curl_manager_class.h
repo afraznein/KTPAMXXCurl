@@ -14,7 +14,7 @@
 #include "amx_curl_callback_class.h"
 #include "curl_utils_class.h"
 
-class CurlAmxManagerInvalidHandleException : std::exception
+class CurlAmxManagerInvalidHandleException : public std::exception
 { };
 
 class AmxCurlManager
@@ -23,8 +23,6 @@ public:
     using AmxCurlHandle = int;
 
 private:
-    using CurlMapPair = std::pair<const AmxCurlHandle, std::unique_ptr<AmxCurl>>;
-
     struct CurlHandleHash
     {
         size_t operator()(const AmxCurlHandle& key) const
@@ -53,15 +51,22 @@ public:
     {
         CheckHandle(handle);
 
-        // Prevent destruction of an in-flight handle — libcurl still holds a
-        // reference to the easy handle via curl_multi.  Destroying it now would
-        // cause use-after-free when CheckMultiInfo fires the completion callback.
-        if (amx_curl_.at(handle).get_is_transfer_in_progress())
+        AmxCurl& task = amx_curl_.at(handle);
+        if (task.get_is_transfer_in_progress())
         {
-            MF_PrintSrvConsole("[CURL] WARNING: curl_easy_cleanup called on handle %d while transfer is in progress — deferring cleanup\n", handle);
-            amx_curl_.at(handle).set_cleanup_deferred();
-            amx_curl_.at(handle).get_curl_callback_amx().TryInterrupt();
-            return;  // Handle will be cleaned up by SweepDeferredCleanups after transfer completes
+            // Inside a libcurl callback (a Pawn data callback calling cleanup) the
+            // handle cannot leave the multi: interrupt it, and the sweeper collects it
+            // once it ends. Its Pawn completion callback is suppressed either way.
+            if (CurlCallback::ActiveDepth() > 0)
+            {
+                task.set_cleanup_deferred();
+                task.get_curl_callback_amx().TryInterrupt();
+                return;
+            }
+
+            // Cleanup means cancel: a transfer stuck in DNS, connect or the TLS
+            // handshake never reaches a data callback, so an interrupt alone cannot stop it.
+            task.Cancel();
         }
 
         amx_curl_.erase(handle);
@@ -107,7 +112,8 @@ public:
         return amx_curl_.at(handle).get_curl().SetOption(option, data);
     }
 
-    void CurlPerformTask(AmxCurlHandle handle, const char* complete_callback, cell* data, int data_len)
+    // 0 when the transfer started; otherwise the CURLMcode, or -1 if it was refused.
+    int CurlPerformTask(AmxCurlHandle handle, const char* complete_callback, std::unique_ptr<cell[]> data, int data_len)
     {
         CheckHandle(handle);
 
@@ -121,11 +127,10 @@ public:
         if (amx_curl_.at(handle).get_is_transfer_in_progress())
         {
             MF_PrintSrvConsole("[CURL] WARNING: curl_easy_perform called on handle %d while a transfer is already in progress — ignoring\n", handle);
-            delete[] data;  // we own it; the caller hands ownership over on every call
-            return;
+            return -1;
         }
 
-        amx_curl_.at(handle).Perform(complete_callback, handle, data, data_len);
+        return amx_curl_.at(handle).Perform(complete_callback, handle, std::move(data), data_len);
     }
 
     template<class T>
@@ -169,18 +174,18 @@ public:
         return amx_curl_.at(handle).get_curl_callback_amx().IsResponseTruncated();
     }
 
-    void CurlEscapeUrl(AmxCurlHandle handle, const char* url, std::string& out_escaped_url)
+    bool CurlEscapeUrl(AmxCurlHandle handle, const char* url, std::string& out_escaped_url)
     {
         CheckHandle(handle);
 
-        amx_curl_.at(handle).get_curl().EscapeUrl(url, out_escaped_url);
+        return amx_curl_.at(handle).get_curl().EscapeUrl(url, out_escaped_url);
     }
 
-    void CurlUnescapeUrl(AmxCurlHandle handle, const char* url, std::string& out_unescaped_url)
+    bool CurlUnescapeUrl(AmxCurlHandle handle, const char* url, std::string& out_unescaped_url)
     {
         CheckHandle(handle);
 
-        amx_curl_.at(handle).get_curl().UnescapeUrl(url, out_unescaped_url);
+        return amx_curl_.at(handle).get_curl().UnescapeUrl(url, out_unescaped_url);
     }
 
     //---------------------------
