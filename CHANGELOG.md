@@ -2,6 +2,45 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.4.0-ktp] - 2026-12-02
+
+Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the
+unshipped 1.3.19-ktp and 1.3.18-ktp, so one module wave carries all three. Canary
+it first: every bundled library changed.
+
+### Changed
+- **Bundled libraries upgraded** from libcurl 7.63.0, OpenSSL 1.1.1a (end of life),
+  c-ares 1.15.0 and zlib 1.2.11 to **libcurl 8.23.0, OpenSSL 3.5.10 (LTS),
+  c-ares 1.34.9 and zlib 1.3.2**. No native, option or callback contract changed;
+  the module source needed no change beyond two comments.
+- **libcurl carries no CA path.** It is built `--without-ca-bundle --without-ca-path`,
+  so the bundle always comes from the module's run-time choice (1.3.18-ktp), and
+  `--disable-openssl-auto-load-config`, so the host's `openssl.cnf` is never read.
+  A raw handle with no `CURLOPT_CAINFO` now fails verification with 60 instead of 77.
+- **The CA bundle is read once per process, not per connection.** libcurl 7.87+
+  caches the parsed CA store on the multi handle for 24 h. Measured with
+  `tests/test_ca_cache.cc` (five verified connects to one host, fresh connection
+  each, inotify on the bundle): 7.63 opened the bundle 5 times in 5 with the longest
+  single `Poll()` 8.3–13.9 ms on every transfer; 8.23 opened it once, 9.9–12.4 ms on
+  the first transfer and 0.8–2.1 ms on the rest. So the plugins' `VERIFYPEER` flip
+  costs one stall per restart, not one per request.
+- **One build path.** `build_deps.sh` is the only producer of `deps/{zlib,openssl,
+  cares,curl}`: pinned versions and sha256s, a fixed work path, `SOURCE_DATE_EPOCH`,
+  `-ffile-prefix-map` and deterministic archives. A second run from another checkout
+  reproduced all five `.a` files byte for byte (`--check` → `DEPS-REPRODUCED`).
+  `Dockerfile` and `docker-build.sh` (which built zlib 1.2.13 / OpenSSL 1.1.1w /
+  c-ares 1.34.4 / curl 7.88.1 into the retired `bin/ReleaseDLL` path) are deleted,
+  as are `premake5.lua` and the 2018 Windows `.lib`/`.pdb` files under `deps/`.
+- The module grows from about 4.3 MB to 7.9 MB (OpenSSL 3). Its only dynamic
+  dependencies are `libc`, `libm` and `ld-linux`, highest symbol version
+  `GLIBC_2.34`; the fleet runs 2.39. The link no longer warns about `DT_TEXTREL`.
+
+### Tests
+- `tests/test_ca_cache.cc` (needs outbound HTTPS): drives the real `CurlMulti` and
+  `AsioPoller`, so name resolution goes through c-ares sockets on the module's own
+  loop, and asserts the bundle is opened at most once. RED on the 7.63 stack, GREEN
+  on this one. Added to `tests/run_module_tests.sh`.
+
 ## [1.3.19-ktp] - 2026-12-02
 
 Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the

@@ -3,6 +3,7 @@
  * https://github.com/afraznein/KTPAmxxCurl
  *
  * Changelog:
+ *   1.4.0-ktp (2026-12-02) - libcurl 8.23.0 / OpenSSL 3.5.10; no API change
  *   1.3.19-ktp (2026-12-02) - curl_easy_perform returns whether it started; cleanup cancels an in-flight transfer
  *   1.3.18-ktp (2026-12-02) - curl_get_response_truncated native; default CA bundle and timeouts
  *   1.3.0-ktp (2026-02-23) - Built-in response body capture (curl_get_response_body native)
