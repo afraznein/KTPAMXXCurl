@@ -19,10 +19,22 @@ handle now gets `CURLOPT_CAINFO` set to the first system bundle that exists
 `CURLOPT_CAINFO` keeps it. A handle with `CURLOPT_SSL_VERIFYPEER 0` gets no bundle,
 because libcurl would otherwise parse the whole file on every new TLS connection for
 nothing. The chosen path is printed at load (see [Diagnostics](#diagnostics)).
+Plugins that pass `CURLOPT_SSL_VERIFYPEER 0` behave exactly as before, and can drop
+that line once this build is live.
 
-Module-internal only: no `.inc` or native-signature change, and plugins that pass
-`CURLOPT_SSL_VERIFYPEER 0` behave exactly as before. They can drop that line once
-this build is live. `tests/build_ca_test.sh` proves it against real HTTPS hosts.
+Every new or reset handle also gets default timeouts: 10 s to connect and 30 s in
+total. libcurl's own default is no total timeout at all, so a call site that forgot
+one could hold a handle and its socket until the next restart. A plugin's own
+`CURLOPT_CONNECTTIMEOUT` / `CURLOPT_TIMEOUT` (including `0` for none) replaces them.
+
+New native `curl_get_response_truncated(handle)` says whether the captured body was
+cut at the 64KB cap. The transfer still ends with `CURLE_OK` either way, so before
+this a plugin parsing a large reply could not tell a cut document from a whole one.
+A plugin that calls it needs this module or newer; no other `.inc` change.
+
+`tests/run_module_tests.sh` covers all three: the CA checks against real HTTPS hosts,
+the timeout defaults against a loopback listener that never answers, and the
+truncation flag offline.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history. Behavior worth knowing
 about that arrived in earlier releases is documented as current behavior under
@@ -150,6 +162,10 @@ the registration dedup has matched on plugin plus function name without regard t
 parameter types — at which point a menu selection integer is handed to native code
 expecting a string pointer. Cheap to avoid, expensive to diagnose.
 
+**Every handle starts with a 10 s connect and 30 s total timeout** (1.3.18-ktp+), and
+gets them again after `curl_easy_reset`. Set your own if a transfer legitimately runs
+longer, such as a large upload; `CURLOPT_TIMEOUT 0` restores libcurl's no-limit default.
+
 **A header `curl_slist` shared by async transfers cannot be freed.** Freeing one
 while an in-flight handle still points at it takes the engine down, so the usual
 shape is a list built once at `plugin_init` and deliberately never released. The
@@ -190,6 +206,10 @@ native curl_version(buffer[], const maxlen);
 // Captured up to a 64KB cap; beyond that the body is truncated and a
 // [CURL] WARNING is printed.
 native curl_get_response_body(const CURL:handle, buffer[], const maxlen);
+
+// true if the captured body was cut at the 64KB cap (the transfer still
+// reports CURLE_OK). Cleared when the next transfer starts. 1.3.18-ktp+.
+native bool:curl_get_response_truncated(const CURL:handle);
 ```
 
 ### Forms (deprecated)

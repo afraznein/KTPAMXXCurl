@@ -20,9 +20,28 @@ Not yet shipped; the md5 is recorded here when the build is fielded.
   a FIFO as `CAINFO`), and parsing the Ubuntu bundle costs about 5–6 ms on the game
   thread. So today's plugins see no change in behaviour or cost.
 - The chosen bundle, or a warning when none exists, is printed at module load.
+- **No default timeout.** libcurl's default is no total timeout, so a call site that
+  forgot one against a server that accepts and never answers held its handle,
+  socket and pending callback until the nightly restart. Every new and reset handle
+  now gets `CURLOPT_CONNECTTIMEOUT 10` and `CURLOPT_TIMEOUT 30`; a plugin's own
+  setopt replaces them. Every current fleet caller already sets a shorter total
+  timeout (3–30 s) and none uploads, so no fielded transfer changes.
+- **A body cut at the 64 KB cap was indistinguishable from a whole one.** The
+  transfer still reports `CURLE_OK` (unchanged), but the cut is now recorded and
+  readable.
 
 ### Added
-- `tests/build_ca_test.sh` + `tests/test_default_ca_bundle.cc`: real HTTPS checks
+- `curl_get_response_truncated(handle)` native (`curl.inc`): true when the captured
+  body was cut at the cap. Cleared when the next transfer on the handle starts and on
+  `curl_easy_reset`. A plugin that uses it fails to load on an older module.
+- `tests/run_module_tests.sh` builds and runs three tests against the vendored libs.
+  `test_response_truncated` (offline) drives the real `WriteCallback`; removing the
+  flag's set fails `over` and `after`. `test_default_timeouts` (offline, ~30 s) uses
+  a loopback listener that never answers: new and reset handles end with 28 at 30 s,
+  a caller's `TIMEOUT 2` at 2 s; without the defaults `new` and `reset` fail (a
+  low-speed backstop ends them at 45 s instead of hanging). The connect default is
+  not exercised, since a reliably silent connect needs a blackholed route.
+- `test_default_ca_bundle`: real HTTPS checks
   through the `Curl` class (needs outbound network). A raw handle still fails with
   77 (control); a module handle verifies OK, after `Reset()` too, and after a
   `VERIFYPEER` 0→1 flip; a caller's bad `CAINFO` still fails with 77; an untrusted
