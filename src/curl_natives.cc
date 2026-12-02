@@ -451,6 +451,29 @@ static cell AMX_NATIVE_CALL amx_curl_get_response_body(AMX* amx, cell* params)
     return 0;
 }
 
+// params[1]		CURL handle		cell
+// ret				1 if the captured body was cut at the cap, else 0
+static cell AMX_NATIVE_CALL amx_curl_get_response_truncated(AMX* amx, cell* params)
+{
+    AmxCurlManager& manager = AmxCurlController::Instance().get_curl_manager();
+    AmxCurlManager::AmxCurlHandle curl_handle = params[1];
+
+    try
+    {
+        return manager.CurlIsResponseTruncated(curl_handle) ? 1 : 0;
+    }
+    catch (const CurlAmxManagerInvalidHandleException&)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Invalid curl handle");
+    }
+    catch (...)
+    {
+        MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception");
+    }
+
+    return 0;
+}
+
 AMX_NATIVE_INFO g_amx_curl_natives[] =
 {
     { "curl_easy_escape",		amx_curl_easy_escape },
@@ -468,5 +491,6 @@ AMX_NATIVE_INFO g_amx_curl_natives[] =
     { "curl_slist_free_all",	amx_curl_slist_free_all },
     { "curl_version",			amx_curl_version },
     { "curl_get_response_body",	amx_curl_get_response_body },
+    { "curl_get_response_truncated",	amx_curl_get_response_truncated },
     { NULL,						NULL },
 };

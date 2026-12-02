@@ -3,6 +3,7 @@
  * https://github.com/afraznein/KTPAmxxCurl
  *
  * Changelog:
+ *   1.3.18-ktp (2026-12-02) - curl_get_response_truncated native; default CA bundle and timeouts
  *   1.3.0-ktp (2026-02-23) - Built-in response body capture (curl_get_response_body native)
  *   1.2.1-ktp (2026-01-31) - Forward registration validation & diagnostics
  *   1.2.0-ktp (2026-01-10) - Critical segfault fixes (shared_ptr, handle allocation, socket cleanup)
@@ -227,10 +228,29 @@ native curl_version(buffer[], const maxlen);
  * @param maxlen    Maximum buffer size
  *
  * @note            The captured body is capped at 64KB — anything beyond is
- *                  truncated (no error to the caller; the module logs a
- *                  warning to the server console on first truncation).
+ *                  dropped and the transfer still ends with CURLE_OK. Use
+ *                  curl_get_response_truncated() to tell a cut body from a
+ *                  whole one.
  *
  * @return          Number of bytes copied
  * @error           If passed curl handle is not valid
  */
 native curl_get_response_body(const CURL:handle, buffer[], const maxlen);
+
+/**
+ * Whether the captured response body was cut at the 64KB cap.
+ *
+ * Read it in the completion callback, next to curl_get_response_body(). It is
+ * cleared when the next transfer on the handle starts and on curl_easy_reset().
+ * Always false when the plugin set its own CURLOPT_WRITEFUNCTION, since
+ * nothing is captured then.
+ *
+ * Requires KTP CURL 1.3.18-ktp or newer; an older module fails the plugin load
+ * with an unresolved native.
+ *
+ * @param handle    Curl handle
+ *
+ * @return          true if data was dropped, false otherwise
+ * @error           If passed curl handle is not valid
+ */
+native bool:curl_get_response_truncated(const CURL:handle);

@@ -33,7 +33,7 @@ void CurlCallbackAmx::ResetAmxCallbacks()
 {
     std::for_each(registered_callbacks_.begin(), registered_callbacks_.end(), [](std::pair<const CURLoption, AmxForward>& pair) { MF_UnregisterSPForward(pair.second); });
     registered_callbacks_.clear();
-    response_body_.clear();
+    ClearResponseBody();
     interrupt_ = false;
 }
 
@@ -143,6 +143,7 @@ size_t CurlCallbackAmx::WriteCallback(char* ptr, size_t size, size_t nmemb)
                 response_body_.append(ptr, remaining);
                 MF_PrintSrvConsole("[CURL] WARNING: Response body reached %zuB cap — truncating further data\n", MAX_RESPONSE_BODY);
             }
+            response_truncated_ = true;
             // Still return full size to not abort the transfer
             return incoming;
         }

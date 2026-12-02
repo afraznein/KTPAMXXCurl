@@ -41,7 +41,8 @@ public:
     void SetupAmxCallback(CURLoption callback_option, const char* amx_function_name);
 
     const std::string& GetResponseBody() const { return response_body_; }
-    void ClearResponseBody() { response_body_.clear(); }
+    void ClearResponseBody() { response_body_.clear(); response_truncated_ = false; }
+    bool IsResponseTruncated() const { return response_truncated_; }
 
     // Check if the AMX pointer is still valid (plugin not unloaded).
     // Short-circuits when the module is detached: MF_FindScriptByAmx is
@@ -71,6 +72,7 @@ private:
     std::unordered_map<CURLoption, AmxForward, CurlOptionHash> registered_callbacks_;
     std::unordered_map<CURLoption, void*, CurlOptionHash> data_;
     std::string response_body_;
+    bool response_truncated_ = false;
 
     std::atomic<bool> interrupt_;
 };
