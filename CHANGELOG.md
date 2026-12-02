@@ -2,6 +2,52 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.3.18-ktp] - 2026-12-02
+
+Not yet shipped; the md5 is recorded here when the build is fielded.
+
+### Fixed
+- **Certificate verification could not pass on the fleet.** The vendored libcurl
+  7.63.0 was built with the Red Hat CA path `/etc/pki/tls/certs/ca-bundle.crt`,
+  which does not exist on Ubuntu, so any `CURLOPT_SSL_VERIFYPEER 1` request failed
+  with code 77 and every fleet plugin set `VERIFYPEER 0`. `Curl` now sets
+  `CURLOPT_CAINFO` on every new and reset handle to the first existing bundle of
+  `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`,
+  `/etc/ssl/ca-bundle.pem`, `/etc/ssl/cert.pem` (probed once per process). A
+  plugin's own `CURLOPT_CAINFO` always wins, including across later `VERIFYPEER`
+  changes. With `VERIFYPEER 0` the default is cleared instead: libcurl 7.63 parses
+  `CAINFO` on every new TLS connection even when verification is off (measured with
+  a FIFO as `CAINFO`), and parsing the Ubuntu bundle costs about 5–6 ms on the game
+  thread. So today's plugins see no change in behaviour or cost.
+- The chosen bundle, or a warning when none exists, is printed at module load.
+- **No default timeout.** libcurl's default is no total timeout, so a call site that
+  forgot one against a server that accepts and never answers held its handle,
+  socket and pending callback until the nightly restart. Every new and reset handle
+  now gets `CURLOPT_CONNECTTIMEOUT 10` and `CURLOPT_TIMEOUT 30`; a plugin's own
+  setopt replaces them. Every current fleet caller already sets a shorter total
+  timeout (3–30 s) and none uploads, so no fielded transfer changes.
+- **A body cut at the 64 KB cap was indistinguishable from a whole one.** The
+  transfer still reports `CURLE_OK` (unchanged), but the cut is now recorded and
+  readable.
+
+### Added
+- `curl_get_response_truncated(handle)` native (`curl.inc`): true when the captured
+  body was cut at the cap. Cleared when the next transfer on the handle starts and on
+  `curl_easy_reset`. A plugin that uses it fails to load on an older module.
+- `tests/run_module_tests.sh` builds and runs three tests against the vendored libs.
+  `test_response_truncated` (offline) drives the real `WriteCallback`; removing the
+  flag's set fails `over` and `after`. `test_default_timeouts` (offline, ~30 s) uses
+  a loopback listener that never answers: new and reset handles end with 28 at 30 s,
+  a caller's `TIMEOUT 2` at 2 s; without the defaults `new` and `reset` fail (a
+  low-speed backstop ends them at 45 s instead of hanging). The connect default is
+  not exercised, since a reliably silent connect needs a blackholed route.
+- `test_default_ca_bundle`: real HTTPS checks
+  through the `Curl` class (needs outbound network). A raw handle still fails with
+  77 (control); a module handle verifies OK, after `Reset()` too, and after a
+  `VERIFYPEER` 0→1 flip; a caller's bad `CAINFO` still fails with 77; an untrusted
+  certificate (`self-signed.badssl.com`) fails with 60. On the 1.3.17 `Curl` class
+  `default`, `reset`, `flip` and `badcert` fail.
+
 ## [1.3.17-ktp] - 2026-08-10
 
 Shipped binary `amxxcurl_ktp_i386.so` md5 **6de9919edc2aa3a0abf39e0868fe580c** — verified 24/24 on the live fleet 2026-08-25 (`md5sum .../dod/addons/ktpamx/modules/amxxcurl_ktp_i386.so` on every instance; matches root `CLAUDE.md`'s version table).

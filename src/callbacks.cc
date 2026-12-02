@@ -6,6 +6,7 @@
 #include "amx_curl_callback_class.h"
 #include "amx_curl_controller_class.h"
 #include "asio_poller.h"
+#include "ca_bundle.h"
 
 extern AMX_NATIVE_INFO g_amx_curl_natives[];
 
@@ -35,6 +36,12 @@ void OnAmxxAttach()
     }
 
     MF_AddNatives(g_amx_curl_natives);
+
+    const char* ca_bundle = DefaultCaBundle();
+    if (ca_bundle != nullptr)
+        MF_PrintSrvConsole("[CURL] Default CA bundle: %s\n", ca_bundle);
+    else
+        MF_PrintSrvConsole("[CURL] WARNING: no system CA bundle found; HTTPS certificate checks will fail unless a plugin sets CURLOPT_CAINFO\n");
 
     // KTP: Register frame callback for async processing (KTPAMXX only)
     if (MF_RegModuleFrameFunc)

@@ -163,6 +163,12 @@ public:
         return amx_curl_.at(handle).get_curl_callback_amx().GetResponseBody();
     }
 
+    bool CurlIsResponseTruncated(AmxCurlHandle handle)
+    {
+        CheckHandle(handle);
+        return amx_curl_.at(handle).get_curl_callback_amx().IsResponseTruncated();
+    }
+
     void CurlEscapeUrl(AmxCurlHandle handle, const char* url, std::string& out_escaped_url)
     {
         CheckHandle(handle);
