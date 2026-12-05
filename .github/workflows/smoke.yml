@@ -57,6 +57,40 @@ jobs:
       - name: Run harness
         run: bash tests/build_harness.sh
 
+  # Each module test was mutation-checked against the regression it guards, which
+  # is worth nothing if nobody runs it. Offline only: a loopback listener at most.
+  module-tests:
+    name: Module tests (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-multilib g++-multilib
+      # Gate on the runner's own verdict line as well as its exit code.
+      - name: Run offline module tests
+        run: |
+          bash tests/run_module_tests.sh --offline 2>&1 | tee module-tests.log
+          grep -q '^\[KTP-MODULE-TESTS\] GREEN$' module-tests.log
+
+  # The CA-bundle tests need outbound HTTPS to public hosts, so a network blip here
+  # must not block a merge. Read the log; do not make this job required.
+  module-tests-online:
+    name: Module tests (outbound HTTPS, advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 32-bit toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-multilib g++-multilib
+      - name: Run online module tests
+        run: |
+          bash tests/run_module_tests.sh --online 2>&1 | tee module-tests.log
+          grep -q '^\[KTP-MODULE-TESTS\] GREEN$' module-tests.log
+
   smoke:
     uses: afraznein/KTPInfrastructure/.github/workflows/smoke-callable.yml@main
     with:

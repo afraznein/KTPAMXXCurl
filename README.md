@@ -502,7 +502,7 @@ one is not.
 | `[CURL] Module loaded (extension mode, using frame callbacks)` | Expected on KTPAMXX. Async transfers will be processed. |
 | `[CURL] Module loaded` | `MF_RegModuleFrameFunc()` was not found. The module loaded, but **nothing drives transfers to completion** — async will not run. |
 | `[CURL] Default CA bundle: <path>` | The CA file every handle verifies against unless its plugin sets `CURLOPT_CAINFO`. |
-| `[CURL] WARNING: no system CA bundle found; ...` | None of the known bundle paths exists, so HTTPS with `CURLOPT_SSL_VERIFYPEER 1` fails with code 77. Install the distro's `ca-certificates` package. |
+| `[CURL] WARNING: no system CA bundle found; ...` | None of the known bundle paths exists, so HTTPS with `CURLOPT_SSL_VERIFYPEER 1` fails with code 60 (`CURLE_PEER_FAILED_VERIFICATION`; it was 77 before 1.4.0-ktp). A plugin `CURLOPT_CAINFO` naming a missing file still fails with 77. Install the distro's `ca-certificates` package. |
 
 ### Warnings
 

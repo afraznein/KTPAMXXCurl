@@ -52,13 +52,18 @@ changed, so canary it the same way before the fleet wave.
   re-register (the transfer fails at once).
 - `tests/test_pointer_options.cc`: the named refusals, plus a sweep of every
   pointer option in libcurl's option table against libcurl's own type for it.
-- Both are offline and added to `tests/run_module_tests.sh`.
+- Both are offline and added to `tests/run_module_tests.sh`, which now takes
+  `--offline` or `--online`. CI runs the offline set on every push and PR (job
+  `module-tests`); the two tests that need outbound HTTPS run beside it as an
+  advisory job that cannot block a merge.
 
 ## [1.4.0-ktp] - 2026-12-02
 
-Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the
-unshipped 1.3.19-ktp and 1.3.18-ktp, so one module wave carries all three. Canary
-it first: every bundled library changed.
+**Fielded as a canary only, 1/24:** newyork 27019 since the 2026-12-02 03:00 ET
+restart, md5 `cdbb655bd66d58075eedca627ceffd01` (a rebuild of `2f2057d` reproduces
+it byte for byte). The other 23 instances still run 1.3.17-ktp; the fleet md5 goes
+here when the wave lands. Carries 1.3.19-ktp and 1.3.18-ktp, which never shipped
+on their own. Canary it first: every bundled library changed.
 
 ### Changed
 - **Bundled libraries upgraded** from libcurl 7.63.0, OpenSSL 1.1.1a (end of life),
@@ -95,8 +100,8 @@ it first: every bundled library changed.
 
 ## [1.3.19-ktp] - 2026-12-02
 
-Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the
-unshipped 1.3.18-ktp, so one module wave carries both.
+Never fielded on its own; it ships inside 1.4.0-ktp (see its md5 above). Builds on
+1.3.18-ktp.
 
 ### Fixed
 - **A perform that never started looked like one that did.** `curl_easy_perform`
@@ -147,7 +152,7 @@ unshipped 1.3.18-ktp, so one module wave carries both.
 
 ## [1.3.18-ktp] - 2026-12-02
 
-Not yet shipped; the md5 is recorded here when the build is fielded.
+Never fielded on its own; it ships inside 1.4.0-ktp (see its md5 above).
 
 ### Fixed
 - **Certificate verification could not pass on the fleet.** The vendored libcurl
