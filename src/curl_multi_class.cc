@@ -2,6 +2,7 @@
 #include "sdk/amxxmodule.h"  // 1.3.11: MF_PrintSrvConsole for the C-callback boundary catch
 #include "amx_curl_callback_class.h"  // g_amxxcurl_detached — MF_* is stale once set
 #include <functional>
+#include <unistd.h>
 
 #ifdef AMXXCURL_DEBUG_LOG_ENABLE
 #include <cstdio>
@@ -125,8 +126,9 @@ curl_socket_t CurlMulti::CurlOpenSocketCallback(curlsocktype purpose, curl_socka
     {
         asio::ip::tcp::socket tcp_socket = asio_poller_.CreateTcpSocket();
 
+        const auto protocol = address->family == AF_INET ? asio::ip::tcp::v4() : asio::ip::tcp::v6();
         asio::error_code ec;
-        tcp_socket.open(address->family == AF_INET ? asio::ip::tcp::v4() : asio::ip::tcp::v6(), ec);
+        tcp_socket.open(protocol, ec);
 
         if (ec)
         {
@@ -147,7 +149,8 @@ curl_socket_t CurlMulti::CurlOpenSocketCallback(curlsocktype purpose, curl_socka
         auto stale = socket_map_.find(sockfd);
         if (stale != socket_map_.end())
         {
-            stale->second.release();
+            asio::error_code release_ec;
+            stale->second.release(release_ec);
             socket_map_.erase(stale);
             // Evict the matching SocketData too, or its stale previous_action
             // would carry into the new connection's SetSock and mis-arm the
@@ -155,6 +158,23 @@ curl_socket_t CurlMulti::CurlOpenSocketCallback(curlsocktype purpose, curl_socka
             socket_data_map_.erase(sockfd);
             if (!g_amxxcurl_detached.load(std::memory_order_acquire))
                 MF_PrintSrvConsole("[CURL] WARNING: stale socket_map_ entry for fd %d on open — close callback was missed\n", sockfd);
+
+            // That release() ran EPOLL_CTL_DEL on this fd number, dropping the NEW
+            // socket from epoll too; re-register it or no wait on it ever fires.
+            const auto fd = tcp_socket.release(ec);
+            if (!ec)
+            {
+                tcp_socket.assign(protocol, fd, ec);
+                if (ec)
+                    ::close(fd);  // a failed assign leaves the fd owned by nobody
+            }
+            if (ec)
+            {
+                if (!g_amxxcurl_detached.load(std::memory_order_acquire))
+                    MF_PrintSrvConsole("[CURL] ERROR: re-register after stale entry failed: fd=%d ec=%s\n",
+                                       sockfd, ec.message().c_str());
+                return CURL_SOCKET_BAD;
+            }
         }
 
         socket_map_.emplace(sockfd, std::move(tcp_socket));
@@ -390,11 +410,8 @@ void CurlMulti::AsioSocketActionCallback(int dir, curl_socket_t s, SocketDataPtr
 
     CheckMultiInfo();
 
-    if (running_handles_ <= 0)
-    {
-        asio_poller_.get_timer().cancel();
-        DEBUG_LOG("          cancel timer (no more handles)\n");
-    }
+    // No timer cancel here when the last transfer ends: libcurl may arm a timeout
+    // for connection shutdown in that same call, and asks for -1 when it wants none.
 
     /* keep on watching.
      * the socket may have been closed and/or socket_data may have been changed

@@ -1,12 +1,25 @@
 # KTP CURL AMXX
 
-**Version 1.4.0-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
+**Version 1.4.1-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
 
 A fork of [AmxxCurl](https://github.com/Polarhigh/AmxxCurl) modified to work without Metamod by using KTPAMXX's module frame callback API. Provides full libcurl easy interface functionality with SSL support for making HTTP requests, FTP uploads, and other network operations from AMX plugins.
 
 Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ---
+
+## What's New in v1.4.1-ktp
+
+`curl_easy_setopt` now refuses pointer options that are not strings or lists
+(`CURLOPT_ERRORBUFFER`, `CURLOPT_STDERR`, `CURLOPT_SHARE`, `CURLOPT_PRIVATE` and the
+like) with a native error and -1, instead of handing libcurl a Pawn string where it
+expects a buffer, `FILE*` or handle. `curl_easy_getinfo` refuses `CURLINFO_CERTINFO`,
+`CURLINFO_TLS_SESSION` and `CURLINFO_TLS_SSL_PTR` the same way. No fleet plugin uses
+any of them.
+
+The rare stale-socket recovery no longer stalls the transfer it recovers, the poller
+leaves libcurl's timer to libcurl, and the module exports only its `AMXX_*` entry
+points (plus C++ runtime template statics) instead of all of OpenSSL, c-ares and zlib.
 
 ## What's New in v1.4.0-ktp
 

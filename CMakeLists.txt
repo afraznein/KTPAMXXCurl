@@ -14,6 +14,10 @@ set(COMPILE_FLAGS "${COMPILE_FLAGS} -Wall -Wno-unknown-pragmas")
 # Remove dead code
 set(COMPILE_FLAGS "${COMPILE_FLAGS} -ffunction-sections -fdata-sections")
 
+# Export only the C_DLLEXPORT entry points; the bundled libraries stay private so
+# nothing else in the process can interpose on them.
+set(COMPILE_FLAGS "${COMPILE_FLAGS} -fvisibility=hidden")
+
 if (DEBUG)
 	set(COMPILE_FLAGS "${COMPILE_FLAGS} -g3 -O3 -ggdb")
 else()
@@ -79,5 +83,5 @@ target_link_libraries(amxxcurl
 
 # Link flags
 set_target_properties(amxxcurl PROPERTIES
-	LINK_FLAGS "${LINK_FLAGS} -flto -static-libgcc -static-libstdc++ -Wl,--no-as-needed -Wl,-gc-sections -s"
+	LINK_FLAGS "${LINK_FLAGS} -flto -static-libgcc -static-libstdc++ -Wl,--no-as-needed -Wl,-gc-sections -Wl,--exclude-libs,ALL -s"
 )

@@ -72,6 +72,19 @@ fi
 # Check if build succeeded -- on the ARTIFACT, and on it being ours.
 BINARY_PATH="build/amxxcurl_ktp_i386.so"
 if [ -f "$BINARY_PATH" ] && [ "$BINARY_PATH" -nt "$BUILD_STAMP" ]; then
+    # The bundled libraries must stay unexported (CMakeLists.txt), and the entry
+    # point must not go with them.
+    LEAKED=$(nm -D --defined-only "$BINARY_PATH" | grep -cE ' (SSL_|EVP_|OPENSSL_|CRYPTO_|ares_|inflate|deflate|curl_)' || true)
+    ENTRY=$(nm -D --defined-only "$BINARY_PATH" | grep -c ' AMXX_Query$' || true)
+    if [ "$LEAKED" -ne 0 ] || [ "$ENTRY" -ne 1 ]; then
+        echo ""
+        echo "========================================"
+        echo "BUILD FAILED! (exports: $LEAKED bundled-library symbols, AMXX_Query x$ENTRY)"
+        echo "========================================"
+        echo "Nothing has been staged."
+        exit 1
+    fi
+
     echo ""
     echo "========================================"
     echo "BUILD SUCCESS!"
