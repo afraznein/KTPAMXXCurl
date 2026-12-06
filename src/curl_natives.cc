@@ -115,20 +115,17 @@ static cell AMX_NATIVE_CALL amx_curl_easy_setopt(AMX* amx, cell* params)
                 return manager.CurlSetOption(curl_handle, option, reinterpret_cast<void*>(*MF_GetAmxAddr(amx, params[3])));
             }
 
-            switch (option) {
-            case CURLOPT_HTTPPOST:
+            if (option == CURLOPT_HTTPPOST)
                 return manager.CurlSetOption(curl_handle, option, reinterpret_cast<curl_httppost*>(*MF_GetAmxAddr(amx, params[3])));
-            case CURLOPT_HTTPHEADER:
-            case CURLOPT_PROXYHEADER:
-            case CURLOPT_HTTP200ALIASES:
-            case CURLOPT_MAIL_RCPT:
-            case CURLOPT_QUOTE:
-            case CURLOPT_POSTQUOTE:
-            case CURLOPT_RESOLVE:
-            case CURLOPT_TELNETOPTIONS:
+
+            switch (CurlUtils::ClassifyPointerOption(option)) {
+            case CurlUtils::PointerOptionKind::List:
                 return manager.CurlSetOption(curl_handle, option, reinterpret_cast<curl_slist*>(*MF_GetAmxAddr(amx, params[3])));
 
-            default:
+            case CurlUtils::PointerOptionKind::Unsupported:
+                throw CurlInvalidOptionException(option, "option takes a pointer that is not a string or list; not supported");
+
+            case CurlUtils::PointerOptionKind::String:
             {
                 char* str = MF_GetAmxString(amx, params[3], 0, &g_len);
                 // MF_GetAmxString returns a pointer to a static internal buffer that gets
@@ -140,6 +137,7 @@ static cell AMX_NATIVE_CALL amx_curl_easy_setopt(AMX* amx, cell* params)
                 return manager.CurlSetOption(curl_handle, option, str);
             }
             }
+            throw CurlInvalidOptionException(option, "unclassified pointer option");
         }
 
         // CURLOPT_WRITEFUNCTION
@@ -245,6 +243,14 @@ static cell AMX_NATIVE_CALL amx_curl_easy_getinfo(AMX* amx, cell* params)
             }
         }
         else if (curlinfo_mask == CURLINFO_SLIST) {
+            // Same mask as CURLINFO_PTR: the rest return structs libcurl owns, which
+            // curl_slist_free_all would free.
+            if (!CurlUtils::IsListInfo(curl_info))
+            {
+                MF_LogError(amx, AMX_ERR_NATIVE, "CURLINFO %d returns a struct, not a list; not supported", params[2]);
+                return 0;
+            }
+
             // curl_slist_free_all casts this cell straight back and frees it --
             // never hand Pawn an ungated pointer.
             curl_slist* csl = nullptr;

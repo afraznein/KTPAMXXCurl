@@ -2,6 +2,58 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.4.1-ktp] - 2026-12-05
+
+Not yet shipped; the md5 is recorded here when the build is fielded. Builds on
+1.4.0-ktp, which is fielded only as the one-instance canary. The export table
+changed, so canary it the same way before the fleet wave.
+
+### Fixed
+- **The stale-socket recovery stalled the transfer it recovered.** When
+  `CurlOpenSocketCallback` found a stale `socket_map_` entry under the fd number the
+  kernel had just handed out, it `release()`d the stale asio socket. That runs
+  `EPOLL_CTL_DEL` on the fd number, which removed the NEW socket from epoll, so
+  every wait on it failed and the transfer ended in an error or a timeout right
+  after the "investigate immediately" warning. The new socket is now re-registered
+  after the stale entry goes; if that fails the open returns `CURL_SOCKET_BAD`.
+- **The poller no longer cancels libcurl's timer when the last transfer ends.**
+  libcurl 8.x can arm a timeout for connection shutdown or pool upkeep during the
+  same socket action that finishes the last transfer, and the module threw it
+  away. libcurl asks for -1 when it wants the timer gone, and the timer callback
+  already cancels on every call.
+- **Pointer options that are not strings were handed to libcurl as strings.**
+  `curl_easy_setopt` passed every object-pointer option it did not list to libcurl
+  as a Pawn string, so `CURLOPT_STDERR` made libcurl write through a `char*` as a
+  `FILE*`, `CURLOPT_ERRORBUFFER` made it write into KTPAMXX's shared string buffer,
+  and list options missing from the switch (`CONNECT_TO`, `PREQUOTE`) were walked
+  as lists. Options are now classified by name and then by libcurl's own option
+  table: strings and lists go through as before, anything else (`ERRORBUFFER`,
+  `STDERR`, `SHARE`, `PRIVATE`, `CURLU`, `MIMEPOST`, the stream-dependency handles
+  and the data pointers this module does not own) is a native error and returns
+  -1. `curl_easy_getinfo` likewise refuses the SLIST-class infos that return a
+  struct (`CERTINFO`, `TLS_SESSION`, `TLS_SSL_PTR`); only `SSL_ENGINES` and
+  `COOKIELIST` return a list Pawn may free. No fleet plugin uses any of these.
+
+### Changed
+- **Only the module's entry points are exported.** The module now builds with
+  `-fvisibility=hidden` and links with `-Wl,--exclude-libs,ALL`. Before, it exported
+  the whole of OpenSSL, c-ares and zlib (11,198 defined dynamic symbols in the
+  1.4.0 build), so anything in the process's global scope that defined one of those
+  names would have been called in place of the module's own copy. Now 92 remain:
+  the seven `AMXX_*` entry points plus template statics and `operator new`/`delete`
+  that the C++ and asio headers mark default-visible; 0 are OpenSSL, c-ares, zlib or
+  libcurl. Unexported code can be garbage-collected, so the module shrinks from
+  7,867,548 to 7,045,044 bytes.
+
+### Tests
+- `tests/test_stale_socket_reuse.cc`: opens a socket through the callback, closes
+  the fd behind asio's back, then runs a real loopback transfer that lands on the
+  same fd number. It fails unless the stale path really ran, and RED without the
+  re-register (the transfer fails at once).
+- `tests/test_pointer_options.cc`: the named refusals, plus a sweep of every
+  pointer option in libcurl's option table against libcurl's own type for it.
+- Both are offline and added to `tests/run_module_tests.sh`.
+
 ## [1.4.0-ktp] - 2026-12-02
 
 Not yet shipped; the md5 is recorded here when the build is fielded. Builds on the
