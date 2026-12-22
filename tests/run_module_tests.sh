@@ -12,6 +12,7 @@
 #   test_cleanup_cancels      ~10 s (loopback listener that never answers)
 #   test_stale_socket_reuse   instant (plants a stale socket_map_ entry)
 #   test_pointer_options      instant
+#   test_idle_connection_reuse ~8 s (local TLS server; needs python3 and openssl)
 # Online:
 #   test_ca_cache             the CA bundle is read once, not per connect
 #   test_default_ca_bundle    the optional URL args are passed to it
@@ -62,6 +63,8 @@ if [ $RUN_OFFLINE -eq 1 ]; then
     build test_stale_socket_reuse -Ideps/asio -DASIO_STANDALONE \
         src/curl_multi_class.cc src/asio_poller.cc src/curl_utils_class.cc || failed=1
     build test_pointer_options src/curl_utils_class.cc || failed=1
+    build test_idle_connection_reuse -Ideps/asio -DASIO_STANDALONE \
+        tests/harness_stubs.cc src/curl_multi_class.cc src/asio_poller.cc src/curl_utils_class.cc || failed=1
 fi
 if [ $RUN_ONLINE -eq 1 ]; then
     build test_default_ca_bundle src/curl_utils_class.cc || failed=1
@@ -76,6 +79,7 @@ if [ $failed -eq 0 ] && [ $RUN_OFFLINE -eq 1 ]; then
     "$OUT/test_cleanup_cancels" || failed=1
     "$OUT/test_stale_socket_reuse" || failed=1
     "$OUT/test_pointer_options" || failed=1
+    python3 tests/keepalive_server.py "$OUT/test_idle_connection_reuse" || failed=1
 fi
 if [ $failed -eq 0 ] && [ $RUN_ONLINE -eq 1 ]; then
     "$OUT/test_ca_cache" || failed=1

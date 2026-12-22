@@ -2,6 +2,46 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [1.4.2-ktp] - 2026-12-22
+
+Not yet shipped; the md5 is recorded here when the build is fielded.
+
+### Fixed
+- **Idle connections were closed between requests, so every periodic HTTPS POST paid
+  for a new TLS handshake on the game thread.** With `CURLMOPT_MAXCONNECTS` unset,
+  libcurl 8.23 caps its connection cache at twice the transfers attached at that moment
+  and, each time a transfer ends over the cap, closes the connection idle longest
+  (once idle for a second). One frequent small POST from any plugin therefore closed
+  the connections another plugin reuses every 30 seconds. The cap is now 32.
+
+  Measured on a desktop CPU with the real `CurlMulti` and `AsioPoller`, three
+  simultaneous POSTs per cycle to nginx with a P-384 certificate chain, and a
+  background HTTP POST every 500 ms:
+
+  | | new connections per cycle | longest `Poll()` |
+  |---|---|---|
+  | HTTPS before | 3 of 3 | 14.5 ms |
+  | HTTPS after | 0 of 3 | under 0.5 ms |
+  | HTTP before | 3 of 3 | under 0.5 ms |
+
+  12 of the 14.5 ms is `X509_verify_cert`: three P-384 signatures per connection, about
+  1 ms each in the 32-bit build. One `Poll()` runs every ready handler, so all three
+  handshakes land in one frame. The CA store cache from 1.4.0-ktp works as described
+  (one parse per process); it does not cover verifying the server's chain. The
+  1.4.0-ktp measurement missed this because it made one transfer at a time and
+  looked at one host.
+
+  Not changed: the first request to a host, and any request after the server has closed
+  the idle connection, still handshake on the game thread.
+
+### Tests
+- `tests/test_idle_connection_reuse.cc` (offline; local TLS server in
+  `tests/keepalive_server.py`): three simultaneous HTTPS POSTs per flush with
+  background HTTP traffic between flushes. Fails unless every later flush reuses its
+  connections and no single `Poll()` or perform uses more than 3 ms of the calling
+  thread's CPU. The first flush is the control: it must exceed the same bound, or the
+  run is inconclusive and fails.
+
 ## [1.4.1-ktp] - 2026-12-05
 
 Not yet shipped; the md5 is recorded here when the build is fielded. Builds on
