@@ -7,16 +7,18 @@ All notable changes to KTP CURL AMXX will be documented in this file.
 Not yet shipped; the md5 is recorded here when the build is fielded.
 
 ### Fixed
-- **Idle connections were closed between requests, so every periodic HTTPS POST paid
-  for a new TLS handshake on the game thread.** With `CURLMOPT_MAXCONNECTS` unset,
+- **Idle connections were closed between requests, so periodic HTTPS POSTs kept paying
+  for new TLS handshakes on the game thread.** With `CURLMOPT_MAXCONNECTS` unset,
   libcurl 8.23 caps its connection cache at twice the transfers attached at that moment
   and, each time a transfer ends over the cap, closes the connection idle longest
-  (once idle for a second). One frequent small POST from any plugin therefore closed
-  the connections another plugin reuses every 30 seconds. The cap is now 32.
+  (once idle for a second). Frequent small POSTs from any plugin therefore closed most
+  or all of the connections another plugin reuses every 30 seconds. The cap is now 32,
+  active and idle together.
 
   Measured on a desktop CPU with the real `CurlMulti` and `AsioPoller`, three
   simultaneous POSTs per cycle to nginx with a P-384 certificate chain, and a
-  background HTTP POST every 500 ms:
+  background HTTP POST every 500 ms, every fourth time four at once (with single
+  background POSTs only, 2 of the 3 connections reopened):
 
   | | new connections per cycle | longest `Poll()` |
   |---|---|---|
@@ -32,7 +34,9 @@ Not yet shipped; the md5 is recorded here when the build is fielded.
   looked at one host.
 
   Not changed: the first request to a host, and any request after the server has closed
-  the idle connection, still handshake on the game thread.
+  the idle connection, still handshake on the game thread. libcurl by default also never
+  reuses a connection idle for more than 118 s, so a sender with a longer gap handshakes
+  every time, whatever the server's keep-alive is.
 
 ### Tests
 - `tests/test_idle_connection_reuse.cc` (offline; local TLS server in
@@ -44,9 +48,9 @@ Not yet shipped; the md5 is recorded here when the build is fielded.
 
 ## [1.4.1-ktp] - 2026-12-05
 
-Not yet shipped; the md5 is recorded here when the build is fielded. Builds on
-1.4.0-ktp, which is fielded only as the one-instance canary. The export table
-changed, so canary it the same way before the fleet wave.
+Live on all 24 instances since the 2026-12-11 03:00 ET restart, md5
+`2d6bae678c22db65660645b6d7f57a69`. Builds on 1.4.0-ktp, which was fielded only as a
+one-instance canary.
 
 ### Fixed
 - **The stale-socket recovery stalled the transfer it recovered.** When

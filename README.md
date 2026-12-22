@@ -15,8 +15,10 @@ holds twice the number of transfers running at that moment, so on a server that
 also sends frequent small requests, a plugin posting every 30 seconds had to
 reconnect each time. Over HTTPS each reconnect verifies the certificate chain on the
 game thread, and several at once add up in a single frame. The module now keeps up to
-32 connections. The first request to a host, or one after the server has closed the
-idle connection, still pays for a handshake.
+32 connections, active and idle together. The first request to a host still pays for a
+handshake, and so does one after the server has closed the idle connection. libcurl by
+default also never reuses a connection idle for more than 118 seconds, so a sender with
+a longer gap handshakes every time, whatever the server's keep-alive is.
 
 ## What's New in v1.4.1-ktp
 
