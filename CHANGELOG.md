@@ -2,6 +2,25 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **A request body over 16,383 bytes was cut and sent as if it were whole.**
+  `curl_easy_setopt` read every string option through `MF_GetAmxString`, which copies
+  into a 16,384-byte buffer in KTPAMXX and stops there without an error. libcurl then
+  sent the short body with a matching `Content-Length`, so a JSON receiver answered
+  400 and nothing on the sending side said why. String options are now read from the
+  plugin's memory at their full length. A string with no terminator is a native error
+  and returns -1.
+
+### Not changed
+- `curl_easy_escape`, `curl_easy_unescape`, `curl_slist_append` and `curl_formadd` still
+  read through the 16,384-byte buffer. No fleet plugin passes them anything near it.
+
+### Tests
+- `tests/test_long_post_body.cc` calls the real natives against a loopback server and
+  compares the received body with the plugin's string, on both sides of the old limit.
+
 ## [1.4.1-ktp] - 2026-12-05
 
 Not yet shipped; the md5 is recorded here when the build is fielded. Builds on

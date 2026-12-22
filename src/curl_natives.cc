@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <memory>
 #include <new>
+#include <stdexcept>
+#include <string>
 
 #include "curl_class.h"
 #include "amx_curl_manager_class.h"
@@ -32,6 +34,27 @@ static cell GuardNative(AMX* amx, cell on_error, F&& body)
         MF_LogError(amx, AMX_ERR_NATIVE, "Unknown exception");
     }
     return on_error;
+}
+
+// MF_GetAmxString copies into a fixed shared buffer and cuts a longer string without an error.
+// This reads all of it, stopping at the top of the plugin's memory.
+static std::string ReadAmxString(AMX* amx, cell amx_addr)
+{
+    if (amx_addr < 0 || amx_addr >= amx->stp)
+        throw std::runtime_error("string is outside the plugin's memory");
+
+    const cell* source = MF_GetAmxAddr(amx, amx_addr);
+    const size_t max_length = static_cast<size_t>(amx->stp - amx_addr) / sizeof(cell);
+    size_t length = 0;
+    while (length < max_length && source[length] != 0)
+        ++length;
+    if (length == max_length)
+        throw std::runtime_error("string has no terminator");
+
+    std::string result(length, '\0');
+    for (size_t i = 0; i < length; ++i)
+        result[i] = static_cast<char>(source[i]);
+    return result;
 }
 
 // params[1]		CURL handle     cell
@@ -127,14 +150,12 @@ static cell AMX_NATIVE_CALL amx_curl_easy_setopt(AMX* amx, cell* params)
 
             case CurlUtils::PointerOptionKind::String:
             {
-                char* str = MF_GetAmxString(amx, params[3], 0, &g_len);
-                // MF_GetAmxString returns a pointer to a static internal buffer that gets
-                // overwritten on the next call.  CURLOPT_POSTFIELDS stores the pointer and
-                // reads it later during async perform — by which time the buffer is stale.
-                // CURLOPT_COPYPOSTFIELDS makes libcurl copy the data immediately.
+                std::string str = ReadAmxString(amx, params[3]);
+                // CURLOPT_POSTFIELDS keeps the pointer and reads it during the async
+                // perform, when str is gone. CURLOPT_COPYPOSTFIELDS copies it here.
                 if (option == CURLOPT_POSTFIELDS)
                     option = CURLOPT_COPYPOSTFIELDS;
-                return manager.CurlSetOption(curl_handle, option, str);
+                return manager.CurlSetOption(curl_handle, option, &str[0]);
             }
             }
             throw CurlInvalidOptionException(option, "unclassified pointer option");

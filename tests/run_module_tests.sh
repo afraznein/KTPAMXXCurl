@@ -9,6 +9,7 @@
 #   test_response_truncated   instant
 #   test_default_timeouts     ~60 s (waits out the default total timeout twice)
 #   test_callback_boundary    instant
+#   test_long_post_body       instant (loopback server that counts the body)
 #   test_cleanup_cancels      ~10 s (loopback listener that never answers)
 #   test_stale_socket_reuse   instant (plants a stale socket_map_ entry)
 #   test_pointer_options      instant
@@ -57,6 +58,8 @@ if [ $RUN_OFFLINE -eq 1 ]; then
     build test_response_truncated src/amx_curl_callback_class.cc src/curl_utils_class.cc || failed=1
     build test_default_timeouts src/curl_utils_class.cc || failed=1
     build test_callback_boundary || failed=1
+    build test_long_post_body -Ideps/asio -DASIO_STANDALONE \
+        src/curl_natives.cc src/amx_curl_callback_class.cc src/curl_multi_class.cc src/asio_poller.cc src/curl_utils_class.cc || failed=1
     build test_cleanup_cancels -Ideps/asio -DASIO_STANDALONE \
         src/amx_curl_callback_class.cc src/curl_multi_class.cc src/asio_poller.cc src/curl_utils_class.cc || failed=1
     build test_stale_socket_reuse -Ideps/asio -DASIO_STANDALONE \
@@ -73,6 +76,7 @@ if [ $failed -eq 0 ] && [ $RUN_OFFLINE -eq 1 ]; then
     "$OUT/test_response_truncated" || failed=1
     "$OUT/test_default_timeouts" || failed=1
     "$OUT/test_callback_boundary" || failed=1
+    "$OUT/test_long_post_body" || failed=1
     "$OUT/test_cleanup_cancels" || failed=1
     "$OUT/test_stale_socket_reuse" || failed=1
     "$OUT/test_pointer_options" || failed=1
