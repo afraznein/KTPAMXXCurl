@@ -1,12 +1,24 @@
 # KTP CURL AMXX
 
-**Version 1.4.1-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
+**Version 1.4.2-ktp** - libcurl wrapper module for AMX Mod X with non-blocking async HTTP/FTP support
 
 A fork of [AmxxCurl](https://github.com/Polarhigh/AmxxCurl) modified to work without Metamod by using KTPAMXX's module frame callback API. Provides full libcurl easy interface functionality with SSL support for making HTTP requests, FTP uploads, and other network operations from AMX plugins.
 
 Part of the [KTP Competitive Infrastructure](https://github.com/afraznein).
 
 ---
+
+## What's New in v1.4.2-ktp
+
+Idle connections now survive between requests. libcurl's default connection cache
+holds twice the number of transfers running at that moment, so on a server that
+also sends frequent small requests, a plugin posting every 30 seconds had to
+reconnect each time. Over HTTPS each reconnect verifies the certificate chain on the
+game thread, and several at once add up in a single frame. The module now keeps up to
+32 connections, active and idle together. The first request to a host still pays for a
+handshake, and so does one after the server has closed the idle connection. libcurl by
+default also never reuses a connection idle for more than 118 seconds, so a sender with
+a longer gap handshakes every time, whatever the server's keep-alive is.
 
 ## What's New in v1.4.1-ktp
 
@@ -32,7 +44,9 @@ parses the CA bundle once per process (its CA store cache, 24 h) instead of on e
 new connection. On the old stack each verified connect stalled the game thread for
 about 8–14 ms; now only the first one after a restart does, and the rest stay
 under about 2 ms. This is what makes turning verification back on in the plugins
-affordable.
+affordable. That figure covers the bundle only, and was measured one request at a time
+to a single host: checking the server's own certificate chain is a separate cost on
+every new connection (see 1.4.2-ktp).
 
 The module is now built one way only. `build_deps.sh` rebuilds `deps/` from pinned,
 checksummed upstream releases, reproducibly; the old `Dockerfile` /
