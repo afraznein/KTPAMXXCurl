@@ -84,6 +84,10 @@ libcurl's connection cache and, worse, can hand a recycled fd number to the
   transfer, and KTP's sequential match traffic almost never forces that. The
   pre-1.3.14 bug therefore ran for months looking healthy. Reason about this
   path from the code, never from the absence of a symptom.
+- `CURLMOPT_MAXCONNECTS` is set on purpose. Unset, libcurl sizes the cache from the
+  transfers running right now, so unrelated small requests close the idle connections
+  a periodic sender relies on, and every reconnect verifies a certificate chain on the
+  game thread. `tests/test_idle_connection_reuse.cc` guards it.
 - Member order matters: `asio_poller_` must stay declared before
   `curl_manager_` in the controller — C++ destructs in reverse declaration
   order, and kept-open sockets need a live `io_context` to destruct against.

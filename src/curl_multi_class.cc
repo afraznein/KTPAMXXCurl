@@ -11,6 +11,15 @@
 #define DEBUG_LOG(f_, ...) 
 #endif
 
+namespace {
+
+// Active plus idle. libcurl's default is twice the transfers now running, so small POSTs
+// close idle connections the next batch needs, and reopening one over TLS verifies the
+// whole certificate chain on the game thread.
+constexpr long kMaxPooledConnections = 32;
+
+} // namespace
+
 const char* whatstr[] = { "none", "IN", "OUT", "INOUT", "REMOVE" };
 
 namespace {
@@ -66,6 +75,7 @@ CurlMulti::CurlMulti(AsioPoller& asio_poller) :
     curl_multi_setopt(curl_multi_, CURLMOPT_SOCKETDATA, this);
     curl_multi_setopt(curl_multi_, CURLMOPT_TIMERFUNCTION, &CurlTimerCallbackStatic);
     curl_multi_setopt(curl_multi_, CURLMOPT_TIMERDATA, this);
+    curl_multi_setopt(curl_multi_, CURLMOPT_MAXCONNECTS, kMaxPooledConnections);
 }
 
 void CurlMulti::Shutdown()
