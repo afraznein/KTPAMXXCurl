@@ -20,6 +20,9 @@ handshake, and so does one after the server has closed the idle connection. libc
 default also never reuses a connection idle for more than 118 seconds, so a sender with
 a longer gap handshakes every time, whatever the server's keep-alive is.
 
+Request bodies over 16,383 characters are now sent whole. They used to be cut at that
+length without an error, so a JSON receiver rejected them.
+
 ## What's New in v1.4.1-ktp
 
 `curl_easy_setopt` now refuses pointer options that are not strings or lists

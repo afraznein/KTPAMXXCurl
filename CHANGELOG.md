@@ -37,6 +37,17 @@ Not yet shipped; the md5 is recorded here when the build is fielded.
   the idle connection, still handshake on the game thread. libcurl by default also never
   reuses a connection idle for more than 118 s, so a sender with a longer gap handshakes
   every time, whatever the server's keep-alive is.
+- **A request body over 16,383 bytes was cut and sent as if it were whole.**
+  `curl_easy_setopt` read every string option through `MF_GetAmxString`, which copies
+  into a 16,384-byte buffer in KTPAMXX and stops there without an error. libcurl then
+  sent the short body with a matching `Content-Length`, so a JSON receiver answered
+  400 and nothing on the sending side said why. String options are now read from the
+  plugin's memory at their full length. A string with no terminator is a native error
+  and returns -1.
+
+### Not changed
+- `curl_easy_escape`, `curl_easy_unescape`, `curl_slist_append` and `curl_formadd` still
+  read through the 16,384-byte buffer. No fleet plugin passes them anything near it.
 
 ### Tests
 - `tests/test_idle_connection_reuse.cc` (offline; local TLS server in
@@ -45,6 +56,8 @@ Not yet shipped; the md5 is recorded here when the build is fielded.
   connections and no single `Poll()` or perform uses more than 3 ms of the calling
   thread's CPU. The first flush is the control: it must exceed the same bound, or the
   run is inconclusive and fails.
+- `tests/test_long_post_body.cc` calls the real natives against a loopback server and
+  compares the received body with the plugin's string, on both sides of the old limit.
 
 ## [1.4.1-ktp] - 2026-12-05
 
