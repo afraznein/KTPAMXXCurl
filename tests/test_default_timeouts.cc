@@ -11,9 +11,9 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
-#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -36,16 +36,24 @@ struct Result
     double seconds = 0;
 };
 
+// libcurl times with this clock. Under WSL the adjusted one can run several percent off it.
+double RawSeconds()
+{
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
 Result Run(const Curl& curl, const std::string& url)
 {
     curl.SetOption(CURLOPT_URL, url.c_str());
     // Backstop so a missing default fails the test at ~45 s instead of hanging it.
     curl.SetOption(CURLOPT_LOW_SPEED_LIMIT, 1L);
     curl.SetOption(CURLOPT_LOW_SPEED_TIME, 45L);
-    auto start = std::chrono::steady_clock::now();
+    const double start = RawSeconds();
     Result r;
     r.code = curl.Perform();
-    r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    r.seconds = RawSeconds() - start;
     return r;
 }
 

@@ -19,6 +19,8 @@ All notable changes to KTP CURL AMXX will be documented in this file.
 - `tests/test_idle_connection_reuse.cc` no longer fails on one slow call: its CPU bound
   scales with the first flush on a slow machine, and two of the three later flushes must
   exceed it. A new connection in any later flush still fails it.
+- `tests/test_default_timeouts.cc` measures with the clock libcurl uses. Under WSL the two
+  clocks can differ by 5%, which failed the test on correct code.
 
 ## [1.4.2-ktp] - 2026-12-22
 
