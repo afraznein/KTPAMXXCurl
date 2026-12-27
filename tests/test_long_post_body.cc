@@ -3,6 +3,7 @@
 //
 //   control   the MF_GetAmxString stub cuts at the size of KTPAMXX's buffer
 //   whole     a body of each length arrives byte for byte, by COPYPOSTFIELDS and POSTFIELDS
+//   sized     so does one sent after CURLOPT_POSTFIELDSIZE said more or less than its length
 //   reported  CURLINFO_SIZE_UPLOAD gives the plugin that length in the completion callback
 //   unending  a string with no terminator is a native error, not a read past the image
 //   outside   so is an address above the plugin's memory
@@ -187,13 +188,16 @@ cell SetLong(cell handle, CURLoption option, cell value)
     return CallNative("curl_easy_setopt", { handle, option, kArgAddr });
 }
 
-void PostAndCompare(int listener, CURLoption option, size_t length)
+// A plugin_size of 0 leaves CURLOPT_POSTFIELDSIZE unset.
+void PostAndCompare(int listener, CURLoption option, size_t length, cell plugin_size = 0)
 {
     const std::string body = MakeBody(length);
     PutString(kBodyAddr, body);
     const cell handle = CallNative("curl_easy_init", {});
     CallNative("curl_easy_setopt", { handle, CURLOPT_URL, kUrlAddr });
     SetLong(handle, CURLOPT_TIMEOUT, 5);
+    if (plugin_size)
+        SetLong(handle, CURLOPT_POSTFIELDSIZE, plugin_size);
     const cell set = CallNative("curl_easy_setopt", { handle, option, kBodyAddr });
     // The plugin's buffer is reused before the transfer runs.
     PutString(kBodyAddr, "overwritten");
@@ -212,8 +216,9 @@ void PostAndCompare(int listener, CURLoption option, size_t length)
     server.join();
     CallNative("curl_easy_cleanup", { handle });
 
-    const std::string label = (option == CURLOPT_POSTFIELDS ? "POSTFIELDS " : "COPYPOSTFIELDS ") + std::to_string(length);
-    Check("whole", set == CURLE_OK && g_last_code == CURLE_OK && received == body,
+    const std::string label = (option == CURLOPT_POSTFIELDS ? "POSTFIELDS " : "COPYPOSTFIELDS ") + std::to_string(length)
+        + (plugin_size ? " with size " + std::to_string(plugin_size) : "");
+    Check(plugin_size ? "sized" : "whole", set == CURLE_OK && g_last_code == CURLE_OK && received == body,
           label + " received " + std::to_string(received.size()));
     Check("reported", g_uploaded == static_cast<float>(length),
           label + " reported " + std::to_string(static_cast<long>(g_uploaded)));
@@ -255,6 +260,9 @@ int main()
     for (size_t length : { 200, 16383, 16384, 25875, 61000 })
         PostAndCompare(listener, CURLOPT_COPYPOSTFIELDS, length);
     PostAndCompare(listener, CURLOPT_POSTFIELDS, 25875);
+    for (CURLoption option : { CURLOPT_POSTFIELDS, CURLOPT_COPYPOSTFIELDS })
+        for (cell plugin_size : { 4096, 50 })
+            PostAndCompare(listener, option, 200, plugin_size);
 
     const cell handle = CallNative("curl_easy_init", {});
     std::fill(g_image.begin() + kBodyAddr / sizeof(cell), g_image.begin() + kImageCells, 'x');

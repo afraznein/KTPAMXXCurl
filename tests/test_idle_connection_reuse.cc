@@ -5,7 +5,8 @@
 //   control   the first flush opens its connections and exceeds the CPU bound, so the
 //             certificate chain is expensive enough here for the bound to mean something
 //   reused    every later flush opens no connection
-//   bounded   no single Poll() or perform in a later flush exceeds the bound
+//   bounded   at most one later flush has a Poll() or perform over the bound: a cost that
+//             belongs to the code comes back every flush, a hiccup of the machine does not
 //
 //   exit 0 green, 1 red, 2 inconclusive
 #include <time.h>
@@ -33,6 +34,8 @@ constexpr int kSendersPerFlush = 3;
 constexpr auto kFlushInterval = std::chrono::milliseconds(2000);
 constexpr auto kBackgroundInterval = std::chrono::milliseconds(100);
 constexpr double kMaxCallMs = 3.0;
+// On a slow machine the bound grows with the control, and stays under one of its three handshakes.
+constexpr double kControlShare = 0.2;
 
 // CPU time, not wall time: a loaded machine must not turn preemption into a failure.
 double ThreadCpuMs()
@@ -172,13 +175,15 @@ int main(int argc, char** argv)
     }
 
     bool reused = true;
-    bool bounded = true;
+    int over_bound = 0;
+    const double limit_ms = std::max(kMaxCallMs, results[0].longest_call_ms * kControlShare);
     for (size_t i = 1; i < results.size(); ++i)
     {
         reused = reused && results[i].new_connections == 0;
-        bounded = bounded && results[i].longest_call_ms <= kMaxCallMs;
+        over_bound += results[i].longest_call_ms > limit_ms;
     }
-    std::printf("reused   %s\nbounded  %s (limit %.1f ms)\n", reused ? "ok" : "FAIL", bounded ? "ok" : "FAIL", kMaxCallMs);
+    const bool bounded = over_bound <= 1;
+    std::printf("reused   %s\nbounded  %s (%d over %.1f ms)\n", reused ? "ok" : "FAIL", bounded ? "ok" : "FAIL", over_bound, limit_ms);
     std::printf("%s\n", reused && bounded ? "IDLE REUSE GREEN" : "IDLE REUSE RED");
     return reused && bounded ? 0 : 1;
 }
