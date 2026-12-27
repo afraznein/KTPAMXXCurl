@@ -2,9 +2,31 @@
 
 All notable changes to KTP CURL AMXX will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **A `CURLOPT_POSTFIELDSIZE` larger than the body sent memory past the end of it.**
+  `CURLOPT_POSTFIELDS` and `CURLOPT_COPYPOSTFIELDS` copy as many bytes as a size set
+  earlier says, not as many as the string has. Since 1.4.2-ktp the string is a
+  heap copy of exactly the body, so the extra bytes came from whatever lay behind it, or
+  the read faulted. The module now sets the size to the string's length when it takes the
+  body, so a size set before the body no longer has any effect, a smaller one included.
+  No fleet plugin sets a size together with a body.
+
+### Tests
+- `tests/test_long_post_body.cc` also sends bodies after a size that is too large and one
+  that is too small.
+- `tests/test_idle_connection_reuse.cc` no longer fails on one slow call: its CPU bound
+  scales with the first flush on a slow machine, and two of the three later flushes must
+  exceed it. A new connection in any later flush still fails it.
+- `tests/test_default_timeouts.cc` measures with the clock libcurl uses. Under WSL the two
+  clocks can differ by 5%, which failed the test on correct code.
+
 ## [1.4.2-ktp] - 2026-12-22
 
-Not yet shipped; the md5 is recorded here when the build is fielded.
+First fielded at the 2026-12-24 03:00 ET restart, on two servers, md5
+`ea35613d9341606d5a0189ed24993eac`; staged on the other 22 for the 2026-12-28 restart.
+Compare that md5 to tell whether a server runs it.
 
 ### Fixed
 - **Idle connections were closed between requests, so periodic HTTPS POSTs kept paying

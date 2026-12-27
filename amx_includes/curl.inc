@@ -3,6 +3,8 @@
  * https://github.com/afraznein/KTPAmxxCurl
  *
  * Changelog:
+ *   1.4.2-ktp (2026-12-22) - string options are read at full length (a POST body over 16,383 bytes is no longer cut); idle connections are kept
+ *   1.4.1-ktp (2026-12-05) - curl_easy_setopt refuses pointer options that are not strings or lists
  *   1.4.0-ktp (2026-12-02) - libcurl 8.23.0 / OpenSSL 3.5.10; no API change
  *   1.3.19-ktp (2026-12-02) - curl_easy_perform returns whether it started; cleanup cancels an in-flight transfer
  *   1.3.18-ktp (2026-12-02) - curl_get_response_truncated native; default CA bundle and timeouts

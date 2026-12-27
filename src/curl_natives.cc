@@ -155,6 +155,14 @@ static cell AMX_NATIVE_CALL amx_curl_easy_setopt(AMX* amx, cell* params)
                 // perform, when str is gone. CURLOPT_COPYPOSTFIELDS copies it here.
                 if (option == CURLOPT_POSTFIELDS)
                     option = CURLOPT_COPYPOSTFIELDS;
+                // It copies CURLOPT_POSTFIELDSIZE bytes, whatever the string's real length is.
+                if (option == CURLOPT_COPYPOSTFIELDS)
+                {
+                    const CURLcode size_code = manager.CurlSetOption(curl_handle, CURLOPT_POSTFIELDSIZE_LARGE,
+                                                                     static_cast<curl_off_t>(str.size()));
+                    if (size_code != CURLE_OK)
+                        return size_code;
+                }
                 return manager.CurlSetOption(curl_handle, option, &str[0]);
             }
             }
